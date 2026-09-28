@@ -1,0 +1,35 @@
+name: Valgrind and Clang action
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  format-check:
+    name: clang-format check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run clang-format check
+        uses: jidicula/clang-format-action@v4.18.0
+        with:
+          clang-format-version: '19' 
+          check-path: '.'            # TODO: After creating the sctructure of repo pls change to code dest
+
+  memory-check:
+    name: Build & Valgrind Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Project via Makefile
+        run: make
+
+      - name: Install Valgrind
+        run: sudo apt-get update && sudo apt-get install -y valgrind
+      
+      - name: Run Valgrind with stdin input
+        run: valgrind --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=all --error-exitcode=1 ./ifj26 < tests/sample.scala
