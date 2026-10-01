@@ -2,12 +2,12 @@
 #define Token_h
 #include <stdbool.h>
 
-/** 
+/**
  * @brief enum representing the different types of tokens.
  */
 typedef enum {
 
-    //keywords
+    // keywords
     TOKEN_KW_DO,
     TOKEN_KW_DOUBLE,
     TOKEN_KW_DEF,
@@ -24,7 +24,7 @@ typedef enum {
     TOKEN_KW_VAL,
     TOKEN_KW_BOOLEAN,
 
-    //extended keywords
+    // extended keywords
     TOKEN_KW_CASE,
     TOKEN_KW_CLASS,
     TOKEN_KW_EXT,
@@ -33,10 +33,10 @@ typedef enum {
     TOKEN_KW_MATCH,
     TOKEN_KW_TYPE,
 
-    //annotations
+    // annotations
     TOKEN_ANNOT_MAIN,
 
-    //identifiers
+    // identifiers
     TOKEN_IDENTIFIER,
     TOKEN_INT_LITERAL,
     TOKEN_STRING_LITERAL,
@@ -47,7 +47,7 @@ typedef enum {
     TOKEN_DOUBLE_LITERAL,
     TOKEN_BOOL_LITERAL,
 
-    //operators
+    // operators
     TOKEN_PLUS,
     TOKEN_MINUS,
     TOKEN_MUL,
@@ -61,12 +61,12 @@ typedef enum {
     TOKEN_GTE,
     TOKEN_LARROW,
 
-    //logical operators
+    // logical operators
     TOKEN_AND,
     TOKEN_OR,
     TOKEN_NOT,
 
-    //separators
+    // separators
     TOKEN_LPAREN,
     TOKEN_RPAREN,
     TOKEN_COLON,
@@ -74,26 +74,25 @@ typedef enum {
     TOKEN_COMMA,
     TOKEN_DOT,
 
-    //flow control
+    // flow control
     TOKEN_EOF,
     TOKEN_EOL,
     TOKEN_INDENT,
     TOKEN_DEDENT,
 
-  
 } TokenType;
 
-/** 
+/**
  * @brief union for storing the attribute of a token.
  */
 typedef union {
     int intValue;
     double doubleValue;
-    char* stringValue;
+    char *stringValue;
     bool boolValue;
 } TokenAttribute;
 
-/** 
+/**
  * @brief structure representing a token.
  */
 typedef struct {
@@ -103,11 +102,11 @@ typedef struct {
     int column;
 } Token;
 
-/** 
+/**
  * @brief declaration of functions implemented in token.c for token management.
- * 
+ *
  */
-void initToken(Token* token);
-void freeToken(Token* token);
-const char* tokenTypeToString(TokenType type);
+void initToken(Token *token);
+void freeToken(Token *token);
+const char *tokenTypeToString(TokenType type);
 #endif
