@@ -249,7 +249,8 @@ Token getToken() {
                         state = STATE_INT_LITERAL;
                     }
 
-                    else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c == '_')) {
+                    else if ((c >= 'A' && c <= 'Z') || 
+                    (c >= 'a' && c <= 'z') || (c == '_')) {
                         appendChar(&dstr, (char)c);
                         state = STATE_ID_KW;
                     }
@@ -369,7 +370,8 @@ Token getToken() {
                     interpolated_state = 1;
                     freeString(&dstr);
                     return token;
-                } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (c >= '0' && c <= '9')) {
+                } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || 
+                c == '_' || (c >= '0' && c <= '9')) {
                     appendChar(&dstr, (char)c);
                 } else {
                     if (interpolated_state == 2) {
@@ -488,7 +490,8 @@ Token getToken() {
                             interpolated_state = 3;
                             freeString(&dstr);
                             return token;
-                        } else if ((next_c >= 'a' && next_c <= 'z') || (next_c >= 'A' && next_c <= 'Z') || next_c == '_') {
+                        } else if ((next_c >= 'a' && next_c <= 'z') || 
+                        (next_c >= 'A' && next_c <= 'Z') || next_c == '_') {
                             token.type = TOKEN_STR_INTERP_VAR;
                             interpolated_state = 2;
                             ungetc(next_c, stdin);
@@ -653,7 +656,8 @@ Token getToken() {
                         token.type = TOKEN_INDENT;
                         return token;
                     } else if (current_indent < previous_indent) {
-                        while (indent_top > 0 && indent_stack[indent_top] > current_indent) {
+                        while (indent_top > 0 && 
+                        indent_stack[indent_top] > current_indent) {
                             indent_top--;
                             pending_dedents++;
                         }
