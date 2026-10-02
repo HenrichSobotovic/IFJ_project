@@ -2,11 +2,12 @@
 // Created by Sedli38 on 02/10/2026.
 //
 
-#include "token.h"
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdbool.h>
 #include <string.h>
+
+#include "token.h"
 
 #define INITIAL_CAPACITY 8
 
@@ -173,7 +174,7 @@ TokenType keywordCheck(const char *str) {
 
 /**
  * @brief main function of lexical analyzer.
- * Function is reading characters from stdin character after character 
+ * Function is reading characters from stdin character after character
  * and using finite state machine (FSM) to connect them into offical tokens
  * of IFJ26 language. It is automatically skipping basic whitespace
  * characters. Also it internally manages occupancy levels (indent and dedent)
@@ -208,9 +209,9 @@ Token getToken() {
         return token;
     }
 
-    while(true) {
+    while (true) {
         int c = fgetc(stdin);
-        switch(state) {
+        switch (state) {
             case STATE_START:
                 if (c == EOF) {
                     if (indent_top > 0) {
@@ -249,8 +250,7 @@ Token getToken() {
                         state = STATE_INT_LITERAL;
                     }
 
-                    else if ((c >= 'A' && c <= 'Z') || 
-                    (c >= 'a' && c <= 'z') || (c == '_')) {
+                    else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c == '_')) {
                         appendChar(&dstr, (char)c);
                         state = STATE_ID_KW;
                     }
@@ -297,7 +297,7 @@ Token getToken() {
                         appendChar(&dstr, (char)c);
                         state = STATE_NOT;
                     }
-                    
+
                     else if (c == '(') {
                         token.type = TOKEN_LPAREN;
                         freeString(&dstr);
@@ -332,8 +332,8 @@ Token getToken() {
                         token.type = TOKEN_DOT;
                         freeString(&dstr);
                         return token;
-                    } 
-                    
+                    }
+
                     else if (c == '"') {
                         state = STATE_STR_START;
                     }
@@ -370,8 +370,8 @@ Token getToken() {
                     interpolated_state = 1;
                     freeString(&dstr);
                     return token;
-                } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || 
-                c == '_' || (c >= '0' && c <= '9')) {
+                } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
+                           (c >= '0' && c <= '9')) {
                     appendChar(&dstr, (char)c);
                 } else {
                     if (interpolated_state == 2) {
@@ -426,7 +426,7 @@ Token getToken() {
                     exit(1);
                 }
                 break;
-            
+
             case STATE_DOUBLE_FRACTION:
                 if (c >= '0' && c <= '9') {
                     appendChar(&dstr, (char)c);
@@ -440,7 +440,7 @@ Token getToken() {
                     return token;
                 }
                 break;
-            
+
             case STATE_ANNOTATION:
                 if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
                     appendChar(&dstr, (char)c);
@@ -490,8 +490,8 @@ Token getToken() {
                             interpolated_state = 3;
                             freeString(&dstr);
                             return token;
-                        } else if ((next_c >= 'a' && next_c <= 'z') || 
-                        (next_c >= 'A' && next_c <= 'Z') || next_c == '_') {
+                        } else if ((next_c >= 'a' && next_c <= 'z') ||
+                                   (next_c >= 'A' && next_c <= 'Z') || next_c == '_') {
                             token.type = TOKEN_STR_INTERP_VAR;
                             interpolated_state = 2;
                             ungetc(next_c, stdin);
@@ -588,7 +588,7 @@ Token getToken() {
                     exit(1);
                 }
                 break;
-            
+
             case STATE_OR:
                 if (c == '|') {
                     token.type = TOKEN_OR;
@@ -616,7 +616,7 @@ Token getToken() {
                 if (c == '\n' || c == '\r' || c == EOF) {
                     ungetc(c, stdin);
                     state = STATE_START;
-                } 
+                }
                 break;
 
             case STATE_BLOCK_COMMENT:
@@ -656,8 +656,7 @@ Token getToken() {
                         token.type = TOKEN_INDENT;
                         return token;
                     } else if (current_indent < previous_indent) {
-                        while (indent_top > 0 && 
-                        indent_stack[indent_top] > current_indent) {
+                        while (indent_top > 0 && indent_stack[indent_top] > current_indent) {
                             indent_top--;
                             pending_dedents++;
                         }
