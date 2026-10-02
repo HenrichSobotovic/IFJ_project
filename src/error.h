@@ -16,4 +16,10 @@
 #define ERR_IMMUTABLE 7
 #define ERR_SEMANTIC 10
 #define ERR_INTERNAL 99
+
+/**
+ * @brief function responsible for printing error codes in stderr
+ */
+void print_error(int error_code);
+
 #endif
