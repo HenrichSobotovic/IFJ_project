@@ -3,7 +3,8 @@
  *
  * @file main.c
  * @brief Main entry point of the IFJ26 compiler
- * @authors Henrich Sobotovič (xsoboth00), Ondrej Pomietlo (xpomieo00), Matej Sedliak (xsedlim00), Filip Šimor (xsimorf00)
+ * @authors Henrich Sobotovič (xsoboth00), Ondrej Pomietlo (xpomieo00), Matej Sedliak (xsedlim00),
+ * Filip Šimor (xsimorf00)
  */
 
 #include <stdio.h>
