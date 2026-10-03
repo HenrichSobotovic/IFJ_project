@@ -2,8 +2,8 @@
  * @author  Henrich Sobotovic (xsoboth00)
  * @date    10.3.2026
  * @brief   The header file for symtable, defining the vocabulary
- *          for the compiler's semantic checks and contains inicialization 
- *          of functions. 
+ *          for the compiler's semantic checks and contains inicialization
+ *          of functions.
  */
 
 #ifndef SYMTABLE_H
@@ -19,7 +19,7 @@ typedef enum {
     INT,
     DOUBLE,
     STRING,
-    DATA_TYPE_INT    = INT,
+    DATA_TYPE_INT = INT,
     DATA_TYPE_DOUBLE = DOUBLE,
     DATA_TYPE_STRING = STRING,
     UNIT,
@@ -42,10 +42,10 @@ typedef enum {
  * @brief Function-specific data stored in a symbol payload.
  */
 typedef struct {
-    DataType    *parameter_types;
-    size_t      parameter_count;
-    DataType    return_type;
-    bool        return_type_declared;
+    DataType *parameter_types;
+    size_t parameter_count;
+    DataType return_type;
+    bool return_type_declared;
 } FunctionData;
 
 /**
@@ -59,8 +59,8 @@ typedef struct {
  * @brief Semantic data associated with one symbol table entry.
  */
 typedef struct {
-    SymbolType  symbol_type;
-    DataType    data_type;
+    SymbolType symbol_type;
+    DataType data_type;
     union {
         FunctionData function;
         VariableData variable;
