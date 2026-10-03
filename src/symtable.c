@@ -1,7 +1,7 @@
 /**
  * @author  Henrich Sobotovic (xsoboth00)
  * @date    10.3.2026
- * @brief   The configuration file for symtable, containing the implementation of the symbol table 
+ * @brief   The configuration file for symtable, containing the implementation of the symbol table
  *          and scope management.
  */
 
