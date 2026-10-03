@@ -1,8 +1,9 @@
 /**
- * @author  Henrich Sobotovic (xsoboth00)
- * @date    10.3.2026
- * @brief   The configuration file for symtable, containing the implementation of the symbol table
- *          and scope management.
+ * @file symtable.c
+ * @brief Implementation of the symbol table and scope management.
+ *
+ * @author Henrich Sobotovic (xsoboth00)
+ * @date 10.3.2026
  */
 
 #include "symtable.h"
