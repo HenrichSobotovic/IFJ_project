@@ -34,11 +34,11 @@ typedef enum {
     AST_LITERAL_BOOLEAN,
     AST_IDENTIFIER,
     AST_FUNC_CALL,
-    AST_PARAMETER, 
-    AST_MEMBER_ACCESS, 
-    AST_PARAM_LIST, 
+    AST_PARAMETER,
+    AST_MEMBER_ACCESS,
+    AST_PARAM_LIST,
     AST_ARG_LIST,
-    AST_INTERPOLATED_STRING 
+    AST_INTERPOLATED_STRING
 } ASTNodeType;
 
 /**
@@ -137,7 +137,7 @@ typedef struct {
  * @brief Parameter-list payload.
  */
 typedef struct {
-    // Linked list of parameters 
+    // Linked list of parameters
     ASTNode *parameters;
 } ASTParamList;
 
