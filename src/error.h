@@ -1,6 +1,6 @@
 /**
  * @file error.h
- * 
+ *
  * @author Filip Simor (xsimorf00)
  * @date 2.10.2026
  */
