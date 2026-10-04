@@ -6,18 +6,20 @@ on:
 
 jobs:
   format-check:
-    name: clang-format check
+    name: clang-format diff check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Run clang-format check
-        uses: jidicula/clang-format-action@v4.18.0
-        with:
-          clang-format-version: '19' 
-          check-path: '.'            # TODO: After creating the sctructure of repo pls change to code dest
+      - name: Install clang-format
+        run: sudo apt-get update && sudo apt-get install -y clang-format
 
+      - name: Format files and print diff
+        run: |
+          clang-format -i src/*.c src/*.h
+          git diff --color=always --exit-code
+          
   memory-check:
     name: Build & Valgrind Check
     runs-on: ubuntu-latest
