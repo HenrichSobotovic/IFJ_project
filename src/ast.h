@@ -10,8 +10,8 @@
 
 #include <stdbool.h>
 
-#include "token.h"
 #include "symtable.h"
+#include "token.h"
 
 /**
  * @brief Kind of construct represented by an AST node.
