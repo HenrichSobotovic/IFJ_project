@@ -11,6 +11,7 @@
 #include <stdbool.h>
 
 #include "token.h"
+#include "symtable.h"
 
 /**
  * @brief Kind of construct represented by an AST node.
@@ -29,22 +30,11 @@ typedef enum {
     AST_LITERAL_INT,
     AST_LITERAL_DOUBLE,
     AST_LITERAL_STRING,
+    AST_LITERAL_BOOLEAN,
     AST_IDENTIFIER,
     AST_FUNC_CALL,
     AST_PARAMETER
 } ASTNodeType;
-
-/**
- * @brief Data types supported by IFJ26.
- */
-typedef enum {
-    DATA_TYPE_INT,
-    DATA_TYPE_DOUBLE,
-    DATA_TYPE_STRING,
-    DATA_TYPE_UNIT,
-    DATA_TYPE_BOOLEAN,
-    DATA_TYPE_UNKNOWN
-} DataType;
 
 /**
  * @brief Forward declaration of an AST node.
@@ -177,6 +167,7 @@ struct ASTNode {
         ASTParameter parameter;
         int int_val;
         double double_val;
+        bool boolean_val;
         char *string_val;
     } data;
     ASTNode *next;
@@ -281,6 +272,13 @@ ASTNode *create_double_literal_node(double value);
  * @return Newly allocated node, or NULL on allocation failure.
  */
 ASTNode *create_string_literal_node(char *value);
+
+/**
+ * @brief Creates a boolean literal node.
+ * @param value Boolean literal value.
+ * @return Newly allocated node, or NULL on allocation failure.
+ */
+ASTNode *create_boolean_literal_node(bool value);
 
 /**
  * @brief Creates an identifier node.
