@@ -1,7 +1,7 @@
 /**
  * @file lexer.c
  * @brief Implementation of the lexical analyzer.
- * 
+ *
  * @author Matej Sedliak (xsedlim00)
  * @date 4.10.2026
  */
@@ -11,14 +11,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "token.h"
 #include "error.h"
+#include "token.h"
 
 /**
- * @brief Initial capacity of a dynamic string (in bytes). 
+ * @brief Initial capacity of a dynamic string (in bytes).
  */
 
-#define INITIAL_CAPACITY 8 
+#define INITIAL_CAPACITY 8
 
 /**
  * @brief structure representing dynamic string.
@@ -63,7 +63,7 @@ bool appendChar(DynamicString *dstr, char c) {
         } else {
             new_capacity = INITIAL_CAPACITY;
         }
-        
+
         char *new_str = (char *)realloc(dstr->str, new_capacity * sizeof(char));
         if (new_str == NULL) {
             return false;
@@ -158,29 +158,14 @@ typedef struct {
  */
 
 static const Keyword keywords[] = {
-    {"do", TOKEN_KW_DO},
-    {"Double", TOKEN_KW_DOUBLE},
-    {"def", TOKEN_KW_DEF},
-    {"if", TOKEN_KW_IF},
-    {"import", TOKEN_KW_IMPORT},
-    {"Int", TOKEN_KW_INT},
-    {"String", TOKEN_KW_STRING},
-    {"then", TOKEN_KW_THEN},
-    {"Unit", TOKEN_KW_UNIT},
-    {"else", TOKEN_KW_ELSE},
-    {"while", TOKEN_KW_WHILE},
-    {"return", TOKEN_KW_RETURN},
-    {"var", TOKEN_KW_VAR},
-    {"val", TOKEN_KW_VAL},
-    {"Boolean", TOKEN_KW_BOOLEAN},
-    {"case", TOKEN_KW_CASE},
-    {"class", TOKEN_KW_CLASS},
-    {"extension", TOKEN_KW_EXT},
-    {"for", TOKEN_KW_FOR},
-    {"List", TOKEN_KW_LIST},
-    {"match", TOKEN_KW_MATCH},
-    {"type", TOKEN_KW_TYPE}
-};
+    {"do", TOKEN_KW_DO},         {"Double", TOKEN_KW_DOUBLE}, {"def", TOKEN_KW_DEF},
+    {"if", TOKEN_KW_IF},         {"import", TOKEN_KW_IMPORT}, {"Int", TOKEN_KW_INT},
+    {"String", TOKEN_KW_STRING}, {"then", TOKEN_KW_THEN},     {"Unit", TOKEN_KW_UNIT},
+    {"else", TOKEN_KW_ELSE},     {"while", TOKEN_KW_WHILE},   {"return", TOKEN_KW_RETURN},
+    {"var", TOKEN_KW_VAR},       {"val", TOKEN_KW_VAL},       {"Boolean", TOKEN_KW_BOOLEAN},
+    {"case", TOKEN_KW_CASE},     {"class", TOKEN_KW_CLASS},   {"extension", TOKEN_KW_EXT},
+    {"for", TOKEN_KW_FOR},       {"List", TOKEN_KW_LIST},     {"match", TOKEN_KW_MATCH},
+    {"type", TOKEN_KW_TYPE}};
 
 /**
  * @brief using function to find out if the given string is keyword.
@@ -403,7 +388,7 @@ Token getToken() {
                         } else {
                             print_error(ERR_LEXICAL);
                         }
-                    } 
+                    }
 
                     else {
                         print_error(ERR_LEXICAL);
