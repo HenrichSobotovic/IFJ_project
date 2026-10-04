@@ -22,7 +22,8 @@ typedef enum {
     AST_VAR_ASSIGN,
     AST_IF_STATEMENT,
     AST_WHILE_LOOP,
-    AST_BLOCK, // Block of statements / declarations
+    // Block of statements / declarations
+    AST_BLOCK,
     AST_BINARY_OP,
     AST_UNARY_OP,
     AST_LITERAL_INT,
@@ -48,7 +49,8 @@ typedef enum {
 /**
  * @brief Forward declaration of an AST node.
  */
-typedef struct ASTNode ASTNode; // Forward declaration to allow recursive structures
+// Forward declaration to allow recursive structures
+typedef struct ASTNode ASTNode;
 
 /**
  * @brief Variable definition payload.
@@ -56,8 +58,10 @@ typedef struct ASTNode ASTNode; // Forward declaration to allow recursive struct
 typedef struct {
     char *name;
     bool is_mutable;
-    DataType explicit_type; // Explicit variable type, or DATA_TYPE_UNKNOWN if not specified.
-    ASTNode *expression; // Initializer expression.
+    // Explicit variable type, or DATA_TYPE_UNKNOWN if not specified.
+    DataType explicit_type;
+    // Initializer expression.
+    ASTNode *expression;
 } ASTVarDef;
 
 /**
@@ -125,21 +129,23 @@ typedef struct {
  * @brief Program payload.
  */
 typedef struct {
-    ASTNode *declarations; // Linked list of top-level declarations (functions, variables)
+    // Linked list of top-level declarations (functions, variables)
+    ASTNode *declarations;
 } ASTProgram;
 
 /**
  * @brief Block payload.
  */
 typedef struct {
-    ASTNode *statements; // Linked list of declarations / statements within the block
+    // Linked list of declarations / statements within the block
+    ASTNode *statements;
 } ASTBlock;
 
 /**
- * @brief Identifier payload. 
+ * @brief Identifier payload.
  */
 typedef struct {
-    char *name; 
+    char *name;
 } ASTIdentifier;
 
 /**
