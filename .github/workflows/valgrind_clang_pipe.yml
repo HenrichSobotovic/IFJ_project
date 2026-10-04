@@ -17,9 +17,9 @@ jobs:
 
       - name: Format files and print diff
         run: |
-          clang-format -i src/*.c src/*.h
+          find src -type f \( -name "*.c" -o -name "*.h" \) | xargs clang-format -i
           git diff --color=always --exit-code
-          
+
   memory-check:
     name: Build & Valgrind Check
     runs-on: ubuntu-latest
