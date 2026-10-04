@@ -1,6 +1,10 @@
-//
-// Created by Sedli38 on 02/10/2026.
-//
+/**
+ * @file lexer.c
+ * @brief Implementation of the lexical analyzer.
+ * 
+ * @author Matej Sedliak (xsedlim00)
+ * @date 4.10.2026
+ */
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -8,8 +12,13 @@
 #include <string.h>
 
 #include "token.h"
+#include "error.h"
 
-#define INITIAL_CAPACITY 8
+/**
+ * @brief Initial capacity of a dynamic string (in bytes). 
+ */
+
+#define INITIAL_CAPACITY 8 
 
 /**
  * @brief structure representing dynamic string.
@@ -24,6 +33,7 @@ typedef struct {
 /**
  * @brief inicialization of empty dynamic string.
  * @param dstr pointer to the dynamic string structure to initialize.
+ * @return true on success, false if malloc fails.
  */
 
 bool initString(DynamicString *dstr) {
@@ -41,11 +51,19 @@ bool initString(DynamicString *dstr) {
  * @brief addition of character at the end of the string with realloc.
  * @param c character.
  * @param dstr pointer to the dynamic string structure to realloc.
+ * @return true on success, false if realloc fails.
  */
 
 bool appendChar(DynamicString *dstr, char c) {
     if (dstr->length + 1 >= dstr->capacity) {
-        int new_capacity = dstr->capacity * 2;
+        int new_capacity;
+
+        if (dstr->capacity != 0) {
+            new_capacity = dstr->capacity * 2;
+        } else {
+            new_capacity = INITIAL_CAPACITY;
+        }
+        
         char *new_str = (char *)realloc(dstr->str, new_capacity * sizeof(char));
         if (new_str == NULL) {
             return false;
@@ -57,6 +75,18 @@ bool appendChar(DynamicString *dstr, char c) {
     dstr->length++;
     dstr->str[dstr->length] = '\0';
     return true;
+}
+
+/**
+ * @brief appends a character to the dynamic string and checks for success.
+ * @param dstr pointer to the dynamic string structure.
+ * @param c character to append.
+ */
+
+static void appendCharCheck(DynamicString *dstr, char c) {
+    if (!appendChar(dstr, c)) {
+        print_error(ERR_INTERNAL);
+    }
 }
 
 /**
@@ -74,7 +104,7 @@ void freeString(DynamicString *dstr) {
 }
 
 /**
- * @brief states of the lexical analyzer´finite automat.
+ * @brief states of the lexical analyzer´s finite automat.
  */
 
 typedef enum {
@@ -111,65 +141,60 @@ typedef enum {
     STATE_BLOCK_COMMENT_END,
 
     // state indent
-    STATE_INDENT,
+    STATE_INDENT
 } LexerState;
 
 /**
- * @brief using function to find out if the string is keyword.
+ * @brief Structure pairs a keyword spelling with its token type.
+ */
+
+typedef struct {
+    const char *name;
+    TokenType type;
+} Keyword;
+
+/**
+ * @brief Table of all keywords of the IFJ26 language.
+ */
+
+static const Keyword keywords[] = {
+    {"do", TOKEN_KW_DO},
+    {"Double", TOKEN_KW_DOUBLE},
+    {"def", TOKEN_KW_DEF},
+    {"if", TOKEN_KW_IF},
+    {"import", TOKEN_KW_IMPORT},
+    {"Int", TOKEN_KW_INT},
+    {"String", TOKEN_KW_STRING},
+    {"then", TOKEN_KW_THEN},
+    {"Unit", TOKEN_KW_UNIT},
+    {"else", TOKEN_KW_ELSE},
+    {"while", TOKEN_KW_WHILE},
+    {"return", TOKEN_KW_RETURN},
+    {"var", TOKEN_KW_VAR},
+    {"val", TOKEN_KW_VAL},
+    {"Boolean", TOKEN_KW_BOOLEAN},
+    {"case", TOKEN_KW_CASE},
+    {"class", TOKEN_KW_CLASS},
+    {"extension", TOKEN_KW_EXT},
+    {"for", TOKEN_KW_FOR},
+    {"List", TOKEN_KW_LIST},
+    {"match", TOKEN_KW_MATCH},
+    {"type", TOKEN_KW_TYPE}
+};
+
+/**
+ * @brief using function to find out if the given string is keyword.
  * @param str string to check.
- * @return the exact token of keyword or TOKEN_IDENTIFIER.
+ * @return token type of the matching keyword or TOKEN_IDENTIFIER if the string is not a keyword.
  */
 
 TokenType keywordCheck(const char *str) {
-    if (strcmp(str, "do") == 0) {
-        return TOKEN_KW_DO;
-    } else if (strcmp(str, "Double") == 0) {
-        return TOKEN_KW_DOUBLE;
-    } else if (strcmp(str, "def") == 0) {
-        return TOKEN_KW_DEF;
-    } else if (strcmp(str, "if") == 0) {
-        return TOKEN_KW_IF;
-    } else if (strcmp(str, "import") == 0) {
-        return TOKEN_KW_IMPORT;
-    } else if (strcmp(str, "Int") == 0) {
-        return TOKEN_KW_INT;
-    } else if (strcmp(str, "String") == 0) {
-        return TOKEN_KW_STRING;
-    } else if (strcmp(str, "then") == 0) {
-        return TOKEN_KW_THEN;
-    } else if (strcmp(str, "Unit") == 0) {
-        return TOKEN_KW_UNIT;
-    } else if (strcmp(str, "else") == 0) {
-        return TOKEN_KW_ELSE;
-    } else if (strcmp(str, "while") == 0) {
-        return TOKEN_KW_WHILE;
-    } else if (strcmp(str, "return") == 0) {
-        return TOKEN_KW_RETURN;
-    } else if (strcmp(str, "var") == 0) {
-        return TOKEN_KW_VAR;
-    } else if (strcmp(str, "val") == 0) {
-        return TOKEN_KW_VAL;
-    } else if (strcmp(str, "Boolean") == 0) {
-        return TOKEN_KW_BOOLEAN;
-    } else if (strcmp(str, "case") == 0) {
-        return TOKEN_KW_CASE;
-    } else if (strcmp(str, "class") == 0) {
-        return TOKEN_KW_CLASS;
-    } else if (strcmp(str, "extension") == 0) {
-        return TOKEN_KW_EXT;
-    } else if (strcmp(str, "for") == 0) {
-        return TOKEN_KW_FOR;
-    } else if (strcmp(str, "List") == 0) {
-        return TOKEN_KW_LIST;
-    } else if (strcmp(str, "match") == 0) {
-        return TOKEN_KW_MATCH;
-    } else if (strcmp(str, "type") == 0) {
-        return TOKEN_KW_TYPE;
-    } else if (strcmp(str, "true") == 0) {
-        return TOKEN_BOOL_LITERAL;
-    } else {
-        return TOKEN_IDENTIFIER;
+    for (size_t idx = 0; idx < sizeof keywords / sizeof keywords[0]; idx++) {
+        if (strcmp(str, keywords[idx].name) == 0) {
+            return keywords[idx].type;
+        }
     }
+    return TOKEN_IDENTIFIER;
 }
 
 /**
@@ -179,7 +204,7 @@ TokenType keywordCheck(const char *str) {
  * of IFJ26 language. It is automatically skipping basic whitespace
  * characters. Also it internally manages occupancy levels (indent and dedent)
  * and state during interpolation.
- * @return token structure representing an identified token
+ * @return token structure representing an identified token.
  */
 
 Token getToken() {
@@ -194,7 +219,7 @@ Token getToken() {
 
     DynamicString dstr;
     if (!initString(&dstr)) {
-        exit(99);
+        exit(ERR_INTERNAL);
     }
 
     LexerState state = STATE_START;
@@ -234,24 +259,42 @@ Token getToken() {
                 }
 
                 else if (c == ' ' && is_start_of_line) {
-                    appendChar(&dstr, (char)c);
+                    appendCharCheck(&dstr, (char)c);
                     state = STATE_INDENT;
+                }
+
+                else if (c == '\t' && is_start_of_line) {
+                    freeString(&dstr);
+                    print_error(ERR_LEXICAL);
                 }
 
                 else if (c == ' ' || c == '\t') {
                     continue;
                 }
 
+                else if (is_start_of_line && indent_top > 0) {
+                    ungetc(c, stdin);
+                    is_start_of_line = false;
+                    while (indent_top > 0) {
+                        indent_top--;
+                        pending_dedents++;
+                    }
+                    pending_dedents--;
+                    token.type = TOKEN_DEDENT;
+                    freeString(&dstr);
+                    return token;
+                }
+
                 else {
                     is_start_of_line = false;
 
                     if (c >= '0' && c <= '9') {
-                        appendChar(&dstr, (char)c);
+                        appendCharCheck(&dstr, (char)c);
                         state = STATE_INT_LITERAL;
                     }
 
                     else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c == '_')) {
-                        appendChar(&dstr, (char)c);
+                        appendCharCheck(&dstr, (char)c);
                         state = STATE_ID_KW;
                     }
 
@@ -274,27 +317,27 @@ Token getToken() {
                     }
 
                     else if (c == '/') {
-                        appendChar(&dstr, (char)c);
+                        appendCharCheck(&dstr, (char)c);
                         state = STATE_COMMENT;
                     }
 
                     else if (c == '=') {
-                        appendChar(&dstr, (char)c);
+                        appendCharCheck(&dstr, (char)c);
                         state = STATE_ASSIGN;
                     }
 
                     else if (c == '<') {
-                        appendChar(&dstr, (char)c);
+                        appendCharCheck(&dstr, (char)c);
                         state = STATE_LESS_THAN;
                     }
 
                     else if (c == '>') {
-                        appendChar(&dstr, (char)c);
+                        appendCharCheck(&dstr, (char)c);
                         state = STATE_GREATER_THAN;
                     }
 
                     else if (c == '!') {
-                        appendChar(&dstr, (char)c);
+                        appendCharCheck(&dstr, (char)c);
                         state = STATE_NOT;
                     }
 
@@ -347,7 +390,7 @@ Token getToken() {
                     }
 
                     else if (c == '@') {
-                        appendChar(&dstr, (char)c);
+                        appendCharCheck(&dstr, (char)c);
                         state = STATE_ANNOTATION;
                     }
 
@@ -358,11 +401,15 @@ Token getToken() {
                             freeString(&dstr);
                             return token;
                         } else {
-                            exit(1);
+                            print_error(ERR_LEXICAL);
                         }
+                    } 
+
+                    else {
+                        print_error(ERR_LEXICAL);
                     }
-                    break;
                 }
+                break;
 
             case STATE_ID_KW:
                 if (c == '"' && dstr.length == 1 && dstr.str[0] == 's') {
@@ -372,7 +419,7 @@ Token getToken() {
                     return token;
                 } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
                            (c >= '0' && c <= '9')) {
-                    appendChar(&dstr, (char)c);
+                    appendCharCheck(&dstr, (char)c);
                 } else {
                     if (interpolated_state == 2) {
                         interpolated_state = 1;
@@ -403,11 +450,11 @@ Token getToken() {
 
             case STATE_INT_LITERAL:
                 if (c >= '0' && c <= '9') {
-                    appendChar(&dstr, (char)c);
+                    appendCharCheck(&dstr, (char)c);
                 } else if (c == '_') {
                     continue;
                 } else if (c == '.') {
-                    appendChar(&dstr, (char)c);
+                    appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE;
                 } else {
                     token.type = TOKEN_INT_LITERAL;
@@ -420,16 +467,16 @@ Token getToken() {
 
             case STATE_DOUBLE:
                 if (c >= '0' && c <= '9') {
-                    appendChar(&dstr, (char)c);
+                    appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_FRACTION;
                 } else {
-                    exit(1);
+                    print_error(ERR_LEXICAL);
                 }
                 break;
 
             case STATE_DOUBLE_FRACTION:
                 if (c >= '0' && c <= '9') {
-                    appendChar(&dstr, (char)c);
+                    appendCharCheck(&dstr, (char)c);
                 } else if (c == '_') {
                     continue;
                 } else {
@@ -443,12 +490,12 @@ Token getToken() {
 
             case STATE_ANNOTATION:
                 if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-                    appendChar(&dstr, (char)c);
+                    appendCharCheck(&dstr, (char)c);
                 } else {
                     if (strcmp(dstr.str, "@main") == 0) {
                         token.type = TOKEN_ANNOT_MAIN;
                     } else {
-                        exit(1);
+                        print_error(ERR_LEXICAL);
                     }
                     ungetc(c, stdin);
                     freeString(&dstr);
@@ -498,27 +545,27 @@ Token getToken() {
                             freeString(&dstr);
                             return token;
                         } else {
-                            exit(1);
+                            print_error(ERR_LEXICAL);
                         }
                     }
                 } else if (c == EOF || c == '\n') {
-                    exit(1);
+                    print_error(ERR_LEXICAL);
                 } else {
-                    appendChar(&dstr, (char)c);
+                    appendCharCheck(&dstr, (char)c);
                 }
                 break;
 
             case STATE_STR_ESCAPE:
                 if (c == 'n') {
-                    appendChar(&dstr, '\n');
+                    appendCharCheck(&dstr, '\n');
                 } else if (c == 't') {
-                    appendChar(&dstr, '\t');
+                    appendCharCheck(&dstr, '\t');
                 } else if (c == '\\') {
-                    appendChar(&dstr, '\\');
+                    appendCharCheck(&dstr, '\\');
                 } else if (c == '"') {
-                    appendChar(&dstr, '"');
+                    appendCharCheck(&dstr, '"');
                 } else {
-                    exit(1);
+                    print_error(ERR_LEXICAL);
                 }
                 state = STATE_STR_START;
                 break;
@@ -585,7 +632,7 @@ Token getToken() {
                     freeString(&dstr);
                     return token;
                 } else {
-                    exit(1);
+                    print_error(ERR_LEXICAL);
                 }
                 break;
 
@@ -595,7 +642,7 @@ Token getToken() {
                     freeString(&dstr);
                     return token;
                 } else {
-                    exit(1);
+                    print_error(ERR_LEXICAL);
                 }
                 break;
 
@@ -615,6 +662,8 @@ Token getToken() {
             case STATE_LINE_COMMENT:
                 if (c == '\n' || c == '\r' || c == EOF) {
                     ungetc(c, stdin);
+                    dstr.length = 0;
+                    dstr.str[0] = '\0';
                     state = STATE_START;
                 }
                 break;
@@ -631,6 +680,8 @@ Token getToken() {
 
             case STATE_BLOCK_COMMENT_END:
                 if (c == '/') {
+                    dstr.length = 0;
+                    dstr.str[0] = '\0';
                     state = STATE_START;
                 } else if (c == '*') {
                     state = STATE_BLOCK_COMMENT_END;
@@ -641,7 +692,7 @@ Token getToken() {
 
             case STATE_INDENT:
                 if (c == ' ') {
-                    appendChar(&dstr, (char)c);
+                    appendCharCheck(&dstr, (char)c);
                 } else {
                     int current_indent = dstr.length;
                     int previous_indent = indent_stack[indent_top];
@@ -661,7 +712,7 @@ Token getToken() {
                             pending_dedents++;
                         }
                         if (indent_stack[indent_top] != current_indent) {
-                            exit(1);
+                            print_error(ERR_LEXICAL);
                         }
                         pending_dedents--;
                         token.type = TOKEN_DEDENT;
