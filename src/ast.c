@@ -205,6 +205,18 @@ ASTNode *create_string_literal_node(char *value) {
     return node;
 }
 
+ASTNode *create_boolean_literal_node(bool value) {
+    ASTNode *node = calloc(1, sizeof(*node));
+    if (node == NULL) {
+        handle_allocation_failure();
+    }
+
+    node->type = AST_LITERAL_BOOLEAN;
+    node->data.boolean_val = value;
+    node->next = NULL;
+    return node;
+}
+
 ASTNode *create_identifier_node(char *name) {
     ASTNode *node = calloc(1, sizeof(*node));
     if (node == NULL) {
@@ -317,6 +329,7 @@ void free_ast(ASTNode *node) {
             // For literal int and double, no additional memory to free
             case AST_LITERAL_INT:
             case AST_LITERAL_DOUBLE:
+            case AST_LITERAL_BOOLEAN:
                 break;
         }
 
