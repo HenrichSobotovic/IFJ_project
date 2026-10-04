@@ -3,7 +3,7 @@
  * @brief Implementation of the symbol table and scope management.
  *
  * @author Henrich Sobotovic (xsoboth00)
- * @date 10.3.2026
+ * @date 3.10.2026
  */
 
 #include "symtable.h"

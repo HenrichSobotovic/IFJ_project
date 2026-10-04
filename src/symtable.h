@@ -1,6 +1,6 @@
 /**
  * @author  Henrich Sobotovic (xsoboth00)
- * @date    10.3.2026
+ * @date    3.10.2026
  * @brief   The header file for symtable, defining the vocabulary
  *          for the compiler's semantic checks and contains initialization
  *          of functions.
