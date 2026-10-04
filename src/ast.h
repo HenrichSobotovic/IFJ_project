@@ -23,6 +23,7 @@ typedef enum {
     AST_VAR_ASSIGN,
     AST_IF_STATEMENT,
     AST_WHILE_LOOP,
+    AST_FOR_LOOP,
     // Block of statements / declarations
     AST_BLOCK,
     AST_BINARY_OP,
@@ -33,7 +34,11 @@ typedef enum {
     AST_LITERAL_BOOLEAN,
     AST_IDENTIFIER,
     AST_FUNC_CALL,
-    AST_PARAMETER
+    AST_PARAMETER, 
+    AST_MEMBER_ACCESS, 
+    AST_PARAM_LIST, 
+    AST_ARG_LIST,
+    AST_INTERPOLATED_STRING 
 } ASTNodeType;
 
 /**
@@ -97,22 +102,70 @@ typedef struct {
 } ASTUnaryOp;
 
 /**
+ * @brief For-loop payload.
+ */
+typedef struct {
+    char *iterator_name;
+    ASTNode *from;
+    ASTNode *to_or_until;
+    bool is_until;
+    ASTNode *step;
+    ASTNode *guards;
+    ASTNode *body;
+} ASTForLoop;
+
+/**
  * @brief Function-call payload.
  */
 typedef struct {
     char *name;
-    ASTNode *arguments;
+    ASTNode *arg_lists;
 } ASTFuncCall;
+
+/**
+ * @brief Member-access payload.
+ */
+typedef struct {
+    // Object expression on the left side of the dot
+    ASTNode *object;
+    // Expression on the right side of the dot
+    char *member_name;
+    ASTNode *arg_lists;
+} ASTMemberAccess;
+
+/**
+ * @brief Parameter-list payload.
+ */
+typedef struct {
+    // Linked list of parameters 
+    ASTNode *parameters;
+} ASTParamList;
+
+/**
+ * @brief Argument-list payload.
+ */
+typedef struct {
+    ASTNode *arguments;
+} ASTArgList;
+
+/**
+ * @brief Interpolated-string payload.
+ */
+typedef struct {
+    ASTNode *parts;
+} ASTInterpolatedString;
 
 /**
  * @brief Function-definition payload.
  */
 typedef struct {
     char *name;
-    ASTNode *parameters;
+    // Linked list of parameter-list nodes
+    ASTNode *param_lists;
     DataType return_type;
     ASTNode *body;
     bool return_type_declared;
+    ASTNode *extension_receiver;
 } ASTFunctionDef;
 
 /**
@@ -159,10 +212,15 @@ struct ASTNode {
         ASTVarAssign var_assign;
         ASTIfStatement if_statement;
         ASTWhileLoop while_loop;
+        ASTForLoop for_loop;
         ASTBlock block;
         ASTBinaryOp binary_op;
         ASTUnaryOp unary_op;
         ASTFuncCall func_call;
+        ASTMemberAccess member_access;
+        ASTParamList param_list;
+        ASTArgList arg_list;
+        ASTInterpolatedString interpolated_string;
         ASTIdentifier identifier;
         ASTParameter parameter;
         int int_val;
@@ -183,14 +241,16 @@ ASTNode *create_program_node(ASTNode *declarations);
 /**
  * @brief Creates a function definition node.
  * @param name Function name.
- * @param parameters Linked list of parameter nodes.
+ * @param param_lists Linked list of parameter-list nodes.
  * @param return_type Function return type.
  * @param body Function body.
  * @param return_type_declared Whether the return type is explicitly declared.
+ * @param extension_receiver Extension receiver parameter, or NULL for normal functions.
  * @return Newly allocated node, or NULL on allocation failure.
  */
-ASTNode *create_function_def_node(char *name, ASTNode *parameters, DataType return_type,
-                                  ASTNode *body, bool return_type_declared);
+ASTNode *create_function_def_node(char *name, ASTNode *param_lists, DataType return_type,
+                                  ASTNode *body, bool return_type_declared,
+                                  ASTNode *extension_receiver);
 
 /**
  * @brief Creates a variable definition node.
@@ -227,6 +287,20 @@ ASTNode *create_if_node(ASTNode *condition, ASTNode *then_block, ASTNode *else_b
  * @return Newly allocated node, or NULL on allocation failure.
  */
 ASTNode *create_while_node(ASTNode *condition, ASTNode *body);
+
+/**
+ * @brief Creates a for loop node.
+ * @param iterator_name Loop iterator name.
+ * @param from Initial loop value.
+ * @param to_or_until Loop limit expression.
+ * @param is_until Whether the loop uses until semantics.
+ * @param step Optional loop step expression.
+ * @param guards Linked list of loop guards.
+ * @param body Loop body.
+ * @return Newly allocated node, or NULL on allocation failure.
+ */
+ASTNode *create_for_loop_node(char *iterator_name, ASTNode *from, ASTNode *to_or_until,
+                              bool is_until, ASTNode *step, ASTNode *guards, ASTNode *body);
 
 /**
  * @brief Creates a block node.
@@ -290,10 +364,40 @@ ASTNode *create_identifier_node(char *name);
 /**
  * @brief Creates a function call node.
  * @param name Function name.
+ * @param arg_lists Linked list of argument-list nodes.
+ * @return Newly allocated node, or NULL on allocation failure.
+ */
+ASTNode *create_func_call_node(char *name, ASTNode *arg_lists);
+
+/**
+ * @brief Creates a member-access node.
+ * @param object Object expression on the left side of the dot.
+ * @param member_name Member name.
+ * @param arg_lists Optional linked list of argument-list nodes.
+ * @return Newly allocated node, or NULL on allocation failure.
+ */
+ASTNode *create_member_access_node(ASTNode *object, char *member_name, ASTNode *arg_lists);
+
+/**
+ * @brief Creates a parameter-list node.
+ * @param parameters Linked list of parameter nodes.
+ * @return Newly allocated node, or NULL on allocation failure.
+ */
+ASTNode *create_param_list_node(ASTNode *parameters);
+
+/**
+ * @brief Creates an argument-list node.
  * @param arguments Linked list of argument expressions.
  * @return Newly allocated node, or NULL on allocation failure.
  */
-ASTNode *create_func_call_node(char *name, ASTNode *arguments);
+ASTNode *create_arg_list_node(ASTNode *arguments);
+
+/**
+ * @brief Creates an interpolated-string node.
+ * @param parts Linked list of string literals and expression nodes.
+ * @return Newly allocated node, or NULL on allocation failure.
+ */
+ASTNode *create_interpolated_string_node(ASTNode *parts);
 
 /**
  * @brief Creates a parameter node.

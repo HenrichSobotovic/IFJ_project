@@ -56,8 +56,9 @@ ASTNode *create_program_node(ASTNode *declarations) {
     return node;
 }
 
-ASTNode *create_function_def_node(char *name, ASTNode *parameters, DataType return_type,
-                                  ASTNode *body, bool return_type_declared) {
+ASTNode *create_function_def_node(char *name, ASTNode *param_lists, DataType return_type,
+                                  ASTNode *body, bool return_type_declared,
+                                  ASTNode *extension_receiver) {
     ASTNode *node = calloc(1, sizeof(*node));
     if (node == NULL) {
         handle_allocation_failure();
@@ -66,10 +67,11 @@ ASTNode *create_function_def_node(char *name, ASTNode *parameters, DataType retu
     node->type = AST_FUNCTION_DEF;
     // Duplicate the function name to ensure the AST owns its own copy
     node->data.function_def.name = duplicate_string(name);
-    node->data.function_def.parameters = parameters;
+    node->data.function_def.param_lists = param_lists;
     node->data.function_def.return_type = return_type;
     node->data.function_def.body = body;
     node->data.function_def.return_type_declared = return_type_declared;
+    node->data.function_def.extension_receiver = extension_receiver;
     node->next = NULL;
     return node;
 }
@@ -126,6 +128,25 @@ ASTNode *create_while_node(ASTNode *condition, ASTNode *body) {
     node->type = AST_WHILE_LOOP;
     node->data.while_loop.condition = condition;
     node->data.while_loop.body = body;
+    node->next = NULL;
+    return node;
+}
+
+ASTNode *create_for_loop_node(char *iterator_name, ASTNode *from, ASTNode *to_or_until,
+                              bool is_until, ASTNode *step, ASTNode *guards, ASTNode *body) {
+    ASTNode *node = calloc(1, sizeof(*node));
+    if (node == NULL) {
+        handle_allocation_failure();
+    }
+
+    node->type = AST_FOR_LOOP;
+    node->data.for_loop.iterator_name = duplicate_string(iterator_name);
+    node->data.for_loop.from = from;
+    node->data.for_loop.to_or_until = to_or_until;
+    node->data.for_loop.is_until = is_until;
+    node->data.for_loop.step = step;
+    node->data.for_loop.guards = guards;
+    node->data.for_loop.body = body;
     node->next = NULL;
     return node;
 }
@@ -229,7 +250,7 @@ ASTNode *create_identifier_node(char *name) {
     return node;
 }
 
-ASTNode *create_func_call_node(char *name, ASTNode *arguments) {
+ASTNode *create_func_call_node(char *name, ASTNode *arg_lists) {
     ASTNode *node = calloc(1, sizeof(*node));
     if (node == NULL) {
         handle_allocation_failure();
@@ -237,7 +258,57 @@ ASTNode *create_func_call_node(char *name, ASTNode *arguments) {
 
     node->type = AST_FUNC_CALL;
     node->data.func_call.name = duplicate_string(name);
-    node->data.func_call.arguments = arguments;
+    node->data.func_call.arg_lists = arg_lists;
+    node->next = NULL;
+    return node;
+}
+
+ASTNode *create_member_access_node(ASTNode *object, char *member_name, ASTNode *arg_lists) {
+    ASTNode *node = calloc(1, sizeof(*node));
+    if (node == NULL) {
+        handle_allocation_failure();
+    }
+
+    node->type = AST_MEMBER_ACCESS;
+    node->data.member_access.object = object;
+    node->data.member_access.member_name = duplicate_string(member_name);
+    node->data.member_access.arg_lists = arg_lists;
+    node->next = NULL;
+    return node;
+}
+
+ASTNode *create_param_list_node(ASTNode *parameters) {
+    ASTNode *node = calloc(1, sizeof(*node));
+    if (node == NULL) {
+        handle_allocation_failure();
+    }
+
+    node->type = AST_PARAM_LIST;
+    node->data.param_list.parameters = parameters;
+    node->next = NULL;
+    return node;
+}
+
+ASTNode *create_arg_list_node(ASTNode *arguments) {
+    ASTNode *node = calloc(1, sizeof(*node));
+    if (node == NULL) {
+        handle_allocation_failure();
+    }
+
+    node->type = AST_ARG_LIST;
+    node->data.arg_list.arguments = arguments;
+    node->next = NULL;
+    return node;
+}
+
+ASTNode *create_interpolated_string_node(ASTNode *parts) {
+    ASTNode *node = calloc(1, sizeof(*node));
+    if (node == NULL) {
+        handle_allocation_failure();
+    }
+
+    node->type = AST_INTERPOLATED_STRING;
+    node->data.interpolated_string.parts = parts;
     node->next = NULL;
     return node;
 }
@@ -271,8 +342,9 @@ void free_ast(ASTNode *node) {
 
             case AST_FUNCTION_DEF:
                 free(node->data.function_def.name);
-                free_ast(node->data.function_def.parameters);
+                free_ast(node->data.function_def.param_lists);
                 free_ast(node->data.function_def.body);
+                free_ast(node->data.function_def.extension_receiver);
                 break;
 
             case AST_VAR_DEF:
@@ -294,6 +366,15 @@ void free_ast(ASTNode *node) {
             case AST_WHILE_LOOP:
                 free_ast(node->data.while_loop.condition);
                 free_ast(node->data.while_loop.body);
+                break;
+
+            case AST_FOR_LOOP:
+                free(node->data.for_loop.iterator_name);
+                free_ast(node->data.for_loop.from);
+                free_ast(node->data.for_loop.to_or_until);
+                free_ast(node->data.for_loop.step);
+                free_ast(node->data.for_loop.guards);
+                free_ast(node->data.for_loop.body);
                 break;
 
             case AST_BLOCK:
@@ -319,14 +400,32 @@ void free_ast(ASTNode *node) {
 
             case AST_FUNC_CALL:
                 free(node->data.func_call.name);
-                free_ast(node->data.func_call.arguments);
+                free_ast(node->data.func_call.arg_lists);
                 break;
 
             case AST_PARAMETER:
                 free(node->data.parameter.name);
                 break;
 
-            // For literal int and double, no additional memory to free
+            case AST_MEMBER_ACCESS:
+                free_ast(node->data.member_access.object);
+                free(node->data.member_access.member_name);
+                free_ast(node->data.member_access.arg_lists);
+                break;
+
+            case AST_PARAM_LIST:
+                free_ast(node->data.param_list.parameters);
+                break;
+
+            case AST_ARG_LIST:
+                free_ast(node->data.arg_list.arguments);
+                break;
+
+            case AST_INTERPOLATED_STRING:
+                free_ast(node->data.interpolated_string.parts);
+                break;
+
+            // For literal int, double, and boolean, no additional memory to free
             case AST_LITERAL_INT:
             case AST_LITERAL_DOUBLE:
             case AST_LITERAL_BOOLEAN:
