@@ -5,6 +5,7 @@
  * @author Matej Sedliak (xsedlim00)
  * @date 4.10.2026
  */
+#include "lexer.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -13,14 +14,12 @@
 
 #include "error.h"
 #include "token.h"
-#include "lexer.h"
 
 /**
  * @brief Initial capacity of a dynamic string (in bytes).
  */
 
 #define INITIAL_CAPACITY 8
-
 
 /**
  * @brief inicialization of empty dynamic string.
