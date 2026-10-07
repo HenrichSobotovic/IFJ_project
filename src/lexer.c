@@ -21,10 +21,6 @@
 
 #define INITIAL_CAPACITY 8
 
-/**
- * @brief structure representing dynamic string.
- */
-
 
 /**
  * @brief inicialization of empty dynamic string.
