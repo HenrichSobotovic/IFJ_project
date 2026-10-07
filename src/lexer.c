@@ -13,6 +13,7 @@
 
 #include "error.h"
 #include "token.h"
+#include "lexer.h"
 
 /**
  * @brief Initial capacity of a dynamic string (in bytes).
@@ -24,11 +25,6 @@
  * @brief structure representing dynamic string.
  */
 
-typedef struct {
-    char *str;
-    int length;
-    int capacity;
-} DynamicString;
 
 /**
  * @brief inicialization of empty dynamic string.
@@ -192,7 +188,7 @@ TokenType keywordCheck(const char *str) {
  * @return token structure representing an identified token.
  */
 
-Token getToken() {
+Token getToken(void) {
     static int indent_stack[100] = {0};
     static int indent_top = 0;
     static int pending_dedents = 0;
