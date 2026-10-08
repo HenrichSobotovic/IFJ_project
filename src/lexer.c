@@ -107,6 +107,9 @@ typedef enum {
     STATE_INT_LITERAL,
     STATE_DOUBLE,
     STATE_DOUBLE_FRACTION,
+    STATE_DOUBLE_EXPONENT,
+    STATE_DOUBLE_EXPONENT_SIGN,
+    STATE_DOUBLE_EXPONENT_DIGITS,
 
     // state annotation
     STATE_ANNOTATION,
@@ -432,6 +435,9 @@ Token getToken(void) {
                 } else if (c == '.') {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE;
+                } else if (c == 'e' || c == 'E') {
+                    appendCharCheck(&dstr, (char)c);
+                    state = STATE_DOUBLE_EXPONENT;
                 } else {
                     token.type = TOKEN_INT_LITERAL;
                     token.attribute.intValue = atoi(dstr.str);
@@ -451,6 +457,44 @@ Token getToken(void) {
                 break;
 
             case STATE_DOUBLE_FRACTION:
+                if (c >= '0' && c <= '9') {
+                    appendCharCheck(&dstr, (char)c);
+                } else if (c == '_') {
+                    continue;
+                } else if (c == 'e' || c == 'E') {
+                    appendCharCheck(&dstr, (char)c);
+                    state = STATE_DOUBLE_EXPONENT;
+                } else {
+                    token.type = TOKEN_DOUBLE_LITERAL;
+                    token.attribute.doubleValue = atof(dstr.str);
+                    ungetc(c, stdin);
+                    freeString(&dstr);
+                    return token;
+                }
+                break;
+
+            case STATE_DOUBLE_EXPONENT:
+                if (c == '+' || c == '-') {
+                    appendCharCheck(&dstr, (char)c);
+                    state = STATE_DOUBLE_EXPONENT_SIGN;
+                } else if (c >= '0' && c <= '9') {
+                    appendCharCheck(&dstr, (char)c);
+                    state = STATE_DOUBLE_EXPONENT_DIGITS;
+                } else {
+                    print_error(ERR_LEXICAL);
+                }
+                break;
+
+            case STATE_DOUBLE_EXPONENT_SIGN:
+                if (c >= '0' && c <= '9') {
+                    appendCharCheck(&dstr, (char)c);
+                    state = STATE_DOUBLE_EXPONENT_DIGITS;
+                } else {
+                    print_error(ERR_LEXICAL);
+                }
+                break;
+
+            case STATE_DOUBLE_EXPONENT_DIGITS:
                 if (c >= '0' && c <= '9') {
                     appendCharCheck(&dstr, (char)c);
                 } else if (c == '_') {
