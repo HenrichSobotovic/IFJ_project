@@ -7,13 +7,14 @@
  */
 
 #include "lexer.h"
-#include "error.h"
-#include "token.h"
 
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "error.h"
+#include "token.h"
 
 /**
  * @brief Initial capacity of a dynamic string (in bytes).
@@ -278,7 +279,6 @@ static Token finished_double_with_suffix(DynamicString *dstr, Token token) {
     return token;
 }
 
-
 /**
  * @brief main function of lexical analyzer.
  * Function is reading characters from stdin character after character
@@ -373,7 +373,7 @@ Token getToken(void) {
                     if (c >= '1' && c <= '9') {
                         appendCharCheck(&dstr, (char)c);
                         state = STATE_INT;
-                    } 
+                    }
 
                     else if (c == '0') {
                         appendCharCheck(&dstr, (char)c);
@@ -540,33 +540,33 @@ Token getToken(void) {
                 if (c == '.') {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE;
-                } 
-                
+                }
+
                 else if (c == 'e' || c == 'E') {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_EXPONENT;
-                } 
-                
+                }
+
                 else if (c == 'd' || c == 'D') {
                     return finished_double_with_suffix(&dstr, token);
-                } 
-                
+                }
+
                 else if (is_identificator_char(c)) {
                     lexical_error(&dstr);
-                } 
-                
+                }
+
                 else {
                     return finished_int(&dstr, token, c);
                 }
-                
+
                 break;
 
             case STATE_DOT:
                 if (is_digit(c)) {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_FRACTION;
-                } 
-                
+                }
+
                 else {
                     token.type = TOKEN_DOT;
                     ungetc(c, stdin);
@@ -579,42 +579,42 @@ Token getToken(void) {
             case STATE_INT:
                 if (is_digit(c)) {
                     appendCharCheck(&dstr, (char)c);
-                } 
-                
+                }
+
                 else if (c == '_') {
                     state = STATE_INT_UNDERSCORE;
-                } 
-                
+                }
+
                 else if (c == '.') {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE;
-                } 
-                
+                }
+
                 else if (c == 'e' || c == 'E') {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_EXPONENT;
-                } 
-                
+                }
+
                 else if (c == 'd' || c == 'D') {
                     return finished_double_with_suffix(&dstr, token);
-                } 
-                
+                }
+
                 else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
                     lexical_error(&dstr);
-                } 
-                
+                }
+
                 else {
                     return finished_int(&dstr, token, c);
                 }
 
                 break;
-            
+
             case STATE_INT_UNDERSCORE:
                 if (is_digit(c)) {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_INT;
-                } 
-                
+                }
+
                 else {
                     lexical_error(&dstr);
                 }
@@ -625,36 +625,36 @@ Token getToken(void) {
                 if (is_digit(c)) {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_FRACTION;
-                } 
-                
+                }
+
                 else {
                     lexical_error(&dstr);
                 }
-                
+
                 break;
 
             case STATE_DOUBLE_FRACTION:
                 if (is_digit(c)) {
                     appendCharCheck(&dstr, (char)c);
-                } 
-                
+                }
+
                 else if (c == '_') {
                     state = STATE_DOUBLE_FRACTION_UNDERSCORE;
-                } 
-                
+                }
+
                 else if (c == 'e' || c == 'E') {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_EXPONENT;
-                } 
-                
+                }
+
                 else if (c == 'd' || c == 'D') {
                     return finished_double_with_suffix(&dstr, token);
-                } 
-                
+                }
+
                 else if (is_letter(c)) {
                     lexical_error(&dstr);
-                } 
-                
+                }
+
                 else {
                     return finished_double(&dstr, token, c);
                 }
@@ -665,8 +665,8 @@ Token getToken(void) {
                 if (is_digit(c)) {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_FRACTION;
-                } 
-                
+                }
+
                 else {
                     lexical_error(&dstr);
                 }
@@ -677,13 +677,13 @@ Token getToken(void) {
                 if (c == '+' || c == '-') {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_EXPONENT_SIGN;
-                } 
-                
+                }
+
                 else if (is_digit(c)) {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_EXPONENT_DIGITS;
-                } 
-                
+                }
+
                 else {
                     lexical_error(&dstr);
                 }
@@ -694,8 +694,8 @@ Token getToken(void) {
                 if (is_digit(c)) {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_EXPONENT_DIGITS;
-                } 
-                
+                }
+
                 else {
                     lexical_error(&dstr);
                 }
@@ -705,20 +705,20 @@ Token getToken(void) {
             case STATE_DOUBLE_EXPONENT_DIGITS:
                 if (is_digit(c)) {
                     appendCharCheck(&dstr, (char)c);
-                } 
-                
+                }
+
                 else if (c == '_') {
                     state = STATE_DOUBLE_EXPONENT_DIGITS_UNDERSCORE;
-                } 
-                
+                }
+
                 else if (c == 'd' || c == 'D') {
                     return finished_double_with_suffix(&dstr, token);
-                } 
-                
+                }
+
                 else if (is_letter(c)) {
                     lexical_error(&dstr);
-                } 
-                
+                }
+
                 else {
                     return finished_double(&dstr, token, c);
                 }
@@ -729,8 +729,8 @@ Token getToken(void) {
                 if (is_digit(c)) {
                     appendCharCheck(&dstr, (char)c);
                     state = STATE_DOUBLE_EXPONENT_DIGITS;
-                } 
-                
+                }
+
                 else {
                     lexical_error(&dstr);
                 }
