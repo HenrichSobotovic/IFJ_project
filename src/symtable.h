@@ -41,21 +41,12 @@ typedef enum {
 /**
  * @brief Function return-type inference state.
  */
-typedef enum { 
-    FUNC_STATE_UNRESOLVED,
-    FUNC_STATE_RESOLVING,
-    FUNC_STATE_RESOLVED
-} FuncState;
+typedef enum { FUNC_STATE_UNRESOLVED, FUNC_STATE_RESOLVING, FUNC_STATE_RESOLVED } FuncState;
 
 /**
  * @brief Result codes for symbol-table operations.
  */
-typedef enum { 
-    SYM_OK,
-    SYM_DUPLICATE,
-    SYM_ALLOC_ERROR,
-    SYM_INVALID
-} SymResult;
+typedef enum { SYM_OK, SYM_DUPLICATE, SYM_ALLOC_ERROR, SYM_INVALID } SymResult;
 
 /**
  * @brief Function-specific data stored in a symbol payload.
