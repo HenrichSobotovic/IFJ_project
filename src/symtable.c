@@ -8,6 +8,8 @@
 
 #include "symtable.h"
 
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -211,25 +213,23 @@ void symtable_destroy(SymTable *table) {
     table->value_destructor = NULL;
 }
 
-bool symtable_insert(SymTable *table, const char *key, void *value) {
+SymResult symtable_insert(SymTable *table, const char *key, void *value) {
     SymTableNode *new_node;
     bool inserted = false;
 
     if (table == NULL || key == NULL) {
-        return false;
+        return SYM_INVALID;
     }
 
     new_node = malloc(sizeof(*new_node));
-
     if (new_node == NULL) {
-        return false;
+        return SYM_ALLOC_ERROR;
     }
 
     new_node->key = duplicate_string(key);
-
     if (new_node->key == NULL) {
         free(new_node);
-        return false;
+        return SYM_ALLOC_ERROR;
     }
 
     new_node->value = value;
@@ -241,8 +241,9 @@ bool symtable_insert(SymTable *table, const char *key, void *value) {
     if (!inserted) {
         free(new_node->key);
         free(new_node);
+        return SYM_DUPLICATE;
     }
-    return inserted;
+    return SYM_OK;
 }
 
 void *symtable_find(const SymTable *table, const char *key) {
@@ -270,16 +271,102 @@ void *symtable_find(const SymTable *table, const char *key) {
     return NULL;
 }
 
-SymbolData *create_symbol_data(SymbolType symbol_type, DataType data_type, bool is_mutable,
-                               const DataType *parameter_types, size_t parameter_count,
-                               bool return_type_declared) {
+const char *datatype_name(DataType type) {
+    switch (type) {
+        case INT:
+            return "Int";
+        case DOUBLE:
+            return "Double";
+        case STRING:
+            return "String";
+        case UNIT:
+            return "Unit";
+        case ANY:
+            return "Any";
+        case BOOLEAN:
+            return "Boolean";
+        case UNKNOWN:
+            return "Unknown";
+        default:
+            return "Unknown";
+    }
+}
+
+bool symtable_make_ext_key(char *buf, size_t size, DataType receiver, const char *name) {
+    int written;
+
+    if (buf == NULL || name == NULL || size == 0) {
+        return false;
+    }
+
+    written = snprintf(buf, size, "%s.%s", datatype_name(receiver), name);
+    if (written < 0 || (size_t)written >= size) {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * @brief Allocates a complete mangled extension-method key.
+ * @param receiver Receiver type.
+ * @param name Method name.
+ * @return Allocated key, or `NULL` on invalid input or allocation failure.
+ */
+static char *make_ext_key_alloc(DataType receiver, const char *name) {
+    const char *type_name;
+    size_t type_length;
+    size_t name_length;
+    size_t total_length;
+    char *key;
+
+    if (name == NULL) {
+        return NULL;
+    }
+    type_name = datatype_name(receiver);
+    type_length = strlen(type_name);
+    name_length = strlen(name);
+    // Check for potential overflow in size calculation
+    if (name_length > SIZE_MAX - 2 || type_length > SIZE_MAX - name_length - 2) {
+        return NULL;
+    }
+    // Calculate total length including dot and null terminator
+    total_length = type_length + name_length + 2;
+    key = malloc(total_length);
+    if (key == NULL) {
+        return NULL;
+    }
+    if (snprintf(key, total_length, "%s.%s", type_name, name) < 0) {
+        free(key);
+        return NULL;
+    }
+    return key;
+}
+
+SymbolData *create_symbol_data_with_names(SymbolType symbol_type, DataType data_type,
+                                          bool is_mutable, const char *const *parameter_names,
+                                          const DataType *parameter_types, const size_t *list_sizes,
+                                          size_t list_count, bool return_type_declared) {
     SymbolData *symbol_data;
+    // variable to hold the total number of parameters across all lists
+    size_t total = 0;
+    size_t index;
 
     if (symbol_type != VARIABLE && symbol_type != FUNCTION) {
         return NULL;
     }
-    if (symbol_type == FUNCTION && parameter_count > 0 && parameter_types == NULL) {
-        return NULL;
+    if (symbol_type == FUNCTION) {
+        if (list_count > 0 && list_sizes == NULL) {
+            return NULL;
+        }
+        for (index = 0; index < list_count; index++) {
+            if (SIZE_MAX - total < list_sizes[index]) {
+                return NULL;
+            }
+            total += list_sizes[index];
+        }
+        if (total > 0 && parameter_types == NULL) {
+            return NULL;
+        }
     }
 
     symbol_data = calloc(1, sizeof(*symbol_data));
@@ -296,25 +383,77 @@ SymbolData *create_symbol_data(SymbolType symbol_type, DataType data_type, bool 
         return symbol_data;
     }
 
-    // If it is a function, store its specific function metadata
-    symbol_data->details.function.parameter_count = parameter_count;
+    symbol_data->details.function.parameter_count = total;
+    symbol_data->details.function.list_count = list_count;
+    symbol_data->details.function.has_parentheses = list_count > 0;
     symbol_data->details.function.return_type = data_type;
     symbol_data->details.function.return_type_declared = return_type_declared;
+    if (return_type_declared) {
+        symbol_data->details.function.state = FUNC_STATE_RESOLVED;
+    } else {
+        symbol_data->details.function.state = FUNC_STATE_UNRESOLVED;
+    };
+    // Default to false; will be set to true for extension methods
+    symbol_data->details.function.is_extension = false;
+    symbol_data->details.function.receiver_type = UNKNOWN;
 
-    //  If the function has parameters, allocate a new array to copy them into
-    if (parameter_count > 0) {
-        symbol_data->details.function.parameter_types =
-            malloc(parameter_count * sizeof(*parameter_types));
-
-        if (symbol_data->details.function.parameter_types == NULL) {
+    if (list_count > 0) {
+        symbol_data->details.function.list_sizes = malloc(list_count * sizeof(*list_sizes));
+        if (symbol_data->details.function.list_sizes == NULL) {
             free(symbol_data);
             return NULL;
         }
+        memcpy(symbol_data->details.function.list_sizes, list_sizes,
+               list_count * sizeof(*list_sizes));
+    }
 
+    if (total > 0) {
+        if (parameter_names != NULL) {
+            symbol_data->details.function.parameter_names = calloc(total, sizeof(char *));
+            if (symbol_data->details.function.parameter_names == NULL) {
+                free(symbol_data->details.function.list_sizes);
+                free(symbol_data);
+                return NULL;
+            }
+        }
+        symbol_data->details.function.parameter_types = malloc(total * sizeof(*parameter_types));
+        if (symbol_data->details.function.parameter_types == NULL) {
+            free(symbol_data->details.function.parameter_names);
+            free(symbol_data->details.function.list_sizes);
+            free(symbol_data);
+            return NULL;
+        }
+        if (parameter_names != NULL) {
+            for (index = 0; index < total; index++) {
+                if (parameter_names[index] != NULL) {
+                    symbol_data->details.function.parameter_names[index] =
+                        duplicate_string(parameter_names[index]);
+                }
+                if (parameter_names[index] == NULL ||
+                    symbol_data->details.function.parameter_names[index] == NULL) {
+                    while (index > 0) {
+                        index--;
+                        free(symbol_data->details.function.parameter_names[index]);
+                    }
+                    free(symbol_data->details.function.parameter_names);
+                    free(symbol_data->details.function.parameter_types);
+                    free(symbol_data->details.function.list_sizes);
+                    free(symbol_data);
+                    return NULL;
+                }
+            }
+        }
         memcpy(symbol_data->details.function.parameter_types, parameter_types,
-               parameter_count * sizeof(*parameter_types));
+               total * sizeof(*parameter_types));
     }
     return symbol_data;
+}
+
+SymbolData *create_symbol_data(SymbolType symbol_type, DataType data_type, bool is_mutable,
+                               const DataType *parameter_types, const size_t *list_sizes,
+                               size_t list_count, bool return_type_declared) {
+    return create_symbol_data_with_names(symbol_type, data_type, is_mutable, NULL, parameter_types,
+                                         list_sizes, list_count, return_type_declared);
 }
 
 void free_symbol_data(void *value) {
@@ -324,7 +463,14 @@ void free_symbol_data(void *value) {
         return;
     }
     if (symbol_data->symbol_type == FUNCTION) {
+        if (symbol_data->details.function.parameter_names != NULL) {
+            for (size_t index = 0; index < symbol_data->details.function.parameter_count; index++) {
+                free(symbol_data->details.function.parameter_names[index]);
+            }
+        }
+        free(symbol_data->details.function.parameter_names);
         free(symbol_data->details.function.parameter_types);
+        free(symbol_data->details.function.list_sizes);
     }
     free(symbol_data);
 }
@@ -389,48 +535,267 @@ void scope_destroy(ScopeStack *stack) {
     }
 }
 
-bool symtable_add_var(ScopeStack *stack, const char *key, DataType data_type, bool is_mutable) {
+SymResult symtable_add_var(ScopeStack *stack, const char *key, DataType data_type,
+                           bool is_mutable) {
     SymbolData *symbol_data;
+    SymResult result;
 
     if (stack == NULL || stack->top == NULL || key == NULL) {
-        return false;
+        return SYM_INVALID;
     }
 
-    symbol_data = create_symbol_data(VARIABLE, data_type, is_mutable, NULL, 0, false);
-
+    symbol_data = create_symbol_data(VARIABLE, data_type, is_mutable, NULL, NULL, 0, false);
     if (symbol_data == NULL) {
-        return false;
+        return SYM_ALLOC_ERROR;
     }
-    if (!symtable_insert(stack->top->table, key, symbol_data)) {
+
+    result = symtable_insert(stack->top->table, key, symbol_data);
+    if (result != SYM_OK) {
         free_symbol_data(symbol_data);
-        return false;
     }
-    return true;
+    return result;
 }
 
-bool symtable_add_func(ScopeStack *stack, const char *key, DataType return_type,
-                       const DataType *parameter_types, size_t parameter_count,
-                       bool return_type_declared) {
+SymResult symtable_add_func(ScopeStack *stack, const char *key, DataType return_type,
+                            const DataType *parameter_types, const size_t *list_sizes,
+                            size_t list_count, bool return_type_declared) {
+    return symtable_add_func_with_names(stack, key, return_type, NULL, parameter_types, list_sizes,
+                                        list_count, return_type_declared);
+}
+
+SymResult symtable_add_func_with_names(ScopeStack *stack, const char *key, DataType return_type,
+                                       const char *const *parameter_names,
+                                       const DataType *parameter_types, const size_t *list_sizes,
+                                       size_t list_count, bool return_type_declared) {
     SymbolData *symbol_data;
     ScopeNode *global_scope;
+    SymResult result;
 
     if (stack == NULL || stack->top == NULL || key == NULL) {
-        return false;
+        return SYM_INVALID;
+    }
+    if (list_count > 0 && list_sizes == NULL) {
+        return SYM_INVALID;
     }
     global_scope = stack->top;
     while (global_scope->next != NULL) {
         global_scope = global_scope->next;
     }
-    symbol_data = create_symbol_data(FUNCTION, return_type, false, parameter_types, parameter_count,
-                                     return_type_declared);
+
+    symbol_data = create_symbol_data_with_names(FUNCTION, return_type, false, parameter_names,
+                                                parameter_types, list_sizes, list_count,
+                                                return_type_declared);
     if (symbol_data == NULL) {
-        return false;
+        return SYM_ALLOC_ERROR;
     }
-    if (!symtable_insert(global_scope->table, key, symbol_data)) {
+
+    result = symtable_insert(global_scope->table, key, symbol_data);
+    if (result != SYM_OK) {
         free_symbol_data(symbol_data);
+    }
+    return result;
+}
+
+SymResult symtable_add_ext_method(ScopeStack *stack, DataType receiver, const char *name,
+                                  DataType return_type, const DataType *parameter_types,
+                                  const size_t *list_sizes, size_t list_count,
+                                  bool return_type_declared) {
+    return symtable_add_ext_method_with_names(stack, receiver, name, return_type, NULL,
+                                              parameter_types, list_sizes, list_count,
+                                              return_type_declared);
+}
+
+SymResult symtable_add_ext_method_with_names(ScopeStack *stack, DataType receiver, const char *name,
+                                             DataType return_type,
+                                             const char *const *parameter_names,
+                                             const DataType *parameter_types,
+                                             const size_t *list_sizes, size_t list_count,
+                                             bool return_type_declared) {
+    SymbolData *symbol_data;
+    ScopeNode *global_scope;
+    SymResult result;
+    char *key;
+
+    if (stack == NULL || stack->top == NULL || name == NULL) {
+        return SYM_INVALID;
+    }
+    if (list_count > 0 && list_sizes == NULL) {
+        return SYM_INVALID;
+    }
+    key = make_ext_key_alloc(receiver, name);
+    if (key == NULL) {
+        return SYM_ALLOC_ERROR;
+    }
+
+    global_scope = stack->top;
+    while (global_scope->next != NULL) {
+        global_scope = global_scope->next;
+    }
+
+    symbol_data = create_symbol_data_with_names(FUNCTION, return_type, false, parameter_names,
+                                                parameter_types, list_sizes, list_count,
+                                                return_type_declared);
+    if (symbol_data == NULL) {
+        free(key);
+        return SYM_ALLOC_ERROR;
+    }
+
+    symbol_data->details.function.is_extension = true;
+    symbol_data->details.function.receiver_type = receiver;
+
+    result = symtable_insert(global_scope->table, key, symbol_data);
+    free(key);
+    if (result != SYM_OK) {
+        free_symbol_data(symbol_data);
+    }
+    return result;
+}
+
+SymbolData *symtable_find_ext_method(const ScopeStack *stack, DataType receiver, const char *name) {
+    const ScopeNode *scope_node;
+    char *key;
+    SymbolData *symbol_data;
+
+    if (stack == NULL || name == NULL) {
+        return NULL;
+    }
+
+    key = make_ext_key_alloc(receiver, name);
+    if (key == NULL) {
+        return NULL;
+    }
+    scope_node = stack->top;
+    while (scope_node != NULL) {
+        symbol_data = symtable_find(scope_node->table, key);
+        if (symbol_data != NULL) {
+            free(key);
+            return symbol_data;
+        }
+        scope_node = scope_node->next;
+    }
+    free(key);
+
+    if (receiver == ANY) {
+        return NULL;
+    }
+    key = make_ext_key_alloc(ANY, name);
+    if (key == NULL) {
+        return NULL;
+    }
+    scope_node = stack->top;
+    while (scope_node != NULL) {
+        symbol_data = symtable_find(scope_node->table, key);
+        if (symbol_data != NULL) {
+            free(key);
+            return symbol_data;
+        }
+        scope_node = scope_node->next;
+    }
+    free(key);
+    return NULL;
+}
+
+bool symtable_set_return_type(SymbolData *symbol, DataType type) {
+    if (symbol == NULL || symbol->symbol_type != FUNCTION) {
         return false;
     }
+
+    symbol->data_type = type;
+    symbol->details.function.return_type = type;
+    symbol->details.function.state = FUNC_STATE_RESOLVED;
     return true;
+}
+
+bool symtable_set_func_state(SymbolData *symbol, FuncState state) {
+    if (symbol == NULL || symbol->symbol_type != FUNCTION) {
+        return false;
+    }
+    symbol->details.function.state = state;
+    return true;
+}
+
+bool symtable_init_builtins(ScopeStack *stack) {
+    static const DataType print_params[] = {ANY};
+    static const size_t print_list_sizes[] = {1};
+    static const DataType to_str_params[] = {ANY};
+    static const size_t to_str_list_sizes[] = {1};
+    static const DataType to_int_params[] = {DOUBLE};
+    static const size_t to_int_list_sizes[] = {1};
+    static const DataType str_length_params[] = {STRING};
+    static const size_t str_length_list_sizes[] = {1};
+    static const DataType sub_str_params[] = {STRING, INT, INT};
+    static const size_t sub_str_list_sizes[] = {3};
+    static const DataType ord_params[] = {STRING, INT};
+    static const size_t ord_list_sizes[] = {2};
+    static const DataType chr_params[] = {INT};
+    static const size_t chr_list_sizes[] = {1};
+    static const size_t empty_list[] = {0};
+    SymResult result;
+
+    if (stack == NULL || stack->top == NULL) {
+        return false;
+    }
+
+    result = symtable_add_func(stack, "print", UNIT, print_params, print_list_sizes, 1, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_func(stack, "readLine", STRING, NULL, empty_list, 1, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_func(stack, "readInt", INT, NULL, empty_list, 1, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_func(stack, "readDouble", DOUBLE, NULL, empty_list, 1, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_func(stack, "readBoolean", BOOLEAN, NULL, empty_list, 1, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_func(stack, "toStr", STRING, to_str_params, to_str_list_sizes, 1, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_func(stack, "toInt", INT, to_int_params, to_int_list_sizes, 1, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_func(stack, "strLength", INT, str_length_params, str_length_list_sizes, 1,
+                               true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result =
+        symtable_add_func(stack, "substr", STRING, sub_str_params, sub_str_list_sizes, 1, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_func(stack, "ord", INT, ord_params, ord_list_sizes, 1, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_func(stack, "chr", STRING, chr_params, chr_list_sizes, 1, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_ext_method(stack, ANY, "toString", STRING, NULL, NULL, 0, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_ext_method(stack, DOUBLE, "toInt", INT, NULL, NULL, 0, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_ext_method(stack, DOUBLE, "floor", DOUBLE, NULL, NULL, 0, true);
+    if (result != SYM_OK) {
+        return false;
+    }
+    result = symtable_add_ext_method(stack, STRING, "length", INT, NULL, NULL, 0, true);
+    return result == SYM_OK;
 }
 
 SymbolData *symtable_find_symbol(const ScopeStack *stack, const char *key) {

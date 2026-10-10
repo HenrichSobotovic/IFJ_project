@@ -39,13 +39,39 @@ typedef enum {
 } SymbolType;
 
 /**
+ * @brief Function return-type inference state.
+ */
+typedef enum { 
+    FUNC_STATE_UNRESOLVED,
+    FUNC_STATE_RESOLVING,
+    FUNC_STATE_RESOLVED
+} FuncState;
+
+/**
+ * @brief Result codes for symbol-table operations.
+ */
+typedef enum { 
+    SYM_OK,
+    SYM_DUPLICATE,
+    SYM_ALLOC_ERROR,
+    SYM_INVALID
+} SymResult;
+
+/**
  * @brief Function-specific data stored in a symbol payload.
  */
 typedef struct {
+    char **parameter_names;
     DataType *parameter_types;
     size_t parameter_count;
+    size_t *list_sizes;
+    size_t list_count;
+    bool has_parentheses;
     DataType return_type;
     bool return_type_declared;
+    FuncState state;
+    bool is_extension;
+    DataType receiver_type;
 } FunctionData;
 
 /**
@@ -115,7 +141,7 @@ void symtable_destroy(SymTable *table);
  * @param value Value stored in the new node.
  * @return `true` on insertion, `false` for invalid input, allocation failure, or duplicate key.
  */
-bool symtable_insert(SymTable *table, const char *key, void *value);
+SymResult symtable_insert(SymTable *table, const char *key, void *value);
 
 /**
  * @brief Finds a value by key.
@@ -126,18 +152,53 @@ bool symtable_insert(SymTable *table, const char *key, void *value);
 void *symtable_find(const SymTable *table, const char *key);
 
 /**
+ * @brief Returns the canonical type-name string used in mangled extension keys.
+ * @param type Data type to stringify.
+ * @return Type name string.
+ */
+const char *datatype_name(DataType type);
+
+/**
+ * @brief Builds a mangled extension-method key.
+ * @param buf Destination buffer.
+ * @param size Buffer size in bytes.
+ * @param receiver Receiver type.
+ * @param name Method name.
+ * @return `true` on success, `false` on invalid input or truncation.
+ */
+bool symtable_make_ext_key(char *buf, size_t size, DataType receiver, const char *name);
+
+/**
  * @brief Creates a symbol payload with copied function parameter types.
  * @param symbol_type Kind of symbol to create.
  * @param data_type Variable type or function return type.
  * @param is_mutable Mutability for variables, ignored for functions.
  * @param parameter_types Function parameter types, ignored for variables.
- * @param parameter_count Number of function parameter types.
+ * @param list_sizes Number of parameters in each parameter list.
+ * @param list_count Number of parameter lists.
  * @param return_type_declared Whether function return type was explicitly declared.
  * @return Allocated payload, or `NULL` on invalid input or allocation failure.
  */
 SymbolData *create_symbol_data(SymbolType symbol_type, DataType data_type, bool is_mutable,
-                               const DataType *parameter_types, size_t parameter_count,
-                               bool return_type_declared);
+                               const DataType *parameter_types, const size_t *list_sizes,
+                               size_t list_count, bool return_type_declared);
+
+/**
+ * @brief Creates a symbol payload including copied formal parameter names.
+ * @param symbol_type Kind of symbol to create.
+ * @param data_type Variable type or function return type.
+ * @param is_mutable Mutability for variables, ignored for functions.
+ * @param parameter_names Formal names in flattened declaration order.
+ * @param parameter_types Formal types in flattened declaration order.
+ * @param list_sizes Number of parameters in each list.
+ * @param list_count Number of parameter lists.
+ * @param return_type_declared Whether return type was explicitly declared.
+ * @return Allocated payload, or `NULL` on invalid input or allocation failure.
+ */
+SymbolData *create_symbol_data_with_names(SymbolType symbol_type, DataType data_type,
+                                          bool is_mutable, const char *const *parameter_names,
+                                          const DataType *parameter_types, const size_t *list_sizes,
+                                          size_t list_count, bool return_type_declared);
 
 /**
  * @brief Releases a symbol payload and its copied parameter type array.
@@ -180,7 +241,7 @@ void scope_destroy(ScopeStack *stack);
  * @param is_mutable Whether variable can be modified.
  * @return `true` on success, `false` for duplicate, invalid input, or allocation failure.
  */
-bool symtable_add_var(ScopeStack *stack, const char *key, DataType data_type, bool is_mutable);
+SymResult symtable_add_var(ScopeStack *stack, const char *key, DataType data_type, bool is_mutable);
 
 /**
  * @brief Adds function symbol to current scope.
@@ -188,13 +249,100 @@ bool symtable_add_var(ScopeStack *stack, const char *key, DataType data_type, bo
  * @param key Function name.
  * @param return_type Function return data type.
  * @param parameter_types Function parameter data types.
- * @param parameter_count Number of function parameters.
+ * @param list_sizes Number of parameters in each list.
+ * @param list_count Number of parameter lists.
  * @param return_type_declared Whether return type was explicitly declared.
- * @return `true` on success, `false` for duplicate, invalid input, or allocation failure.
+ * @return Result code for the insertion.
  */
-bool symtable_add_func(ScopeStack *stack, const char *key, DataType return_type,
-                       const DataType *parameter_types, size_t parameter_count,
-                       bool return_type_declared);
+SymResult symtable_add_func(ScopeStack *stack, const char *key, DataType return_type,
+                            const DataType *parameter_types, const size_t *list_sizes,
+                            size_t list_count, bool return_type_declared);
+
+/**
+ * @brief Adds function symbol with formal parameter names to the global scope.
+ * @param stack Scope stack receiving the symbol.
+ * @param key Function name.
+ * @param return_type Function return type.
+ * @param parameter_names Formal names in flattened declaration order.
+ * @param parameter_types Formal types in flattened declaration order.
+ * @param list_sizes Number of parameters in each list.
+ * @param list_count Number of parameter lists.
+ * @param return_type_declared Whether return type was explicitly declared.
+ * @return Result code for the insertion.
+ */
+SymResult symtable_add_func_with_names(ScopeStack *stack, const char *key, DataType return_type,
+                                       const char *const *parameter_names,
+                                       const DataType *parameter_types, const size_t *list_sizes,
+                                       size_t list_count, bool return_type_declared);
+
+/**
+ * @brief Adds a method on a receiver type to the global scope.
+ * @param stack Scope stack receiving the symbol.
+ * @param receiver Receiver data type.
+ * @param name Method name.
+ * @param return_type Method return type.
+ * @param parameter_types Method parameter types.
+ * @param list_sizes Number of parameters in each list.
+ * @param list_count Number of parameter lists.
+ * @param return_type_declared Whether return type was explicitly declared.
+ * @return Result code for the insertion.
+ */
+SymResult symtable_add_ext_method(ScopeStack *stack, DataType receiver, const char *name,
+                                  DataType return_type, const DataType *parameter_types,
+                                  const size_t *list_sizes, size_t list_count,
+                                  bool return_type_declared);
+
+/**
+ * @brief Adds a named extension method to the global scope.
+ * @param stack Scope stack receiving the symbol.
+ * @param receiver Receiver data type.
+ * @param name Method name.
+ * @param return_type Method return type.
+ * @param parameter_names Formal names in flattened declaration order.
+ * @param parameter_types Formal types in flattened declaration order.
+ * @param list_sizes Number of parameters in each list.
+ * @param list_count Number of parameter lists.
+ * @param return_type_declared Whether return type was explicitly declared.
+ * @return Result code for the insertion.
+ */
+SymResult symtable_add_ext_method_with_names(ScopeStack *stack, DataType receiver, const char *name,
+                                             DataType return_type,
+                                             const char *const *parameter_names,
+                                             const DataType *parameter_types,
+                                             const size_t *list_sizes, size_t list_count,
+                                             bool return_type_declared);
+
+/**
+ * @brief Finds extension method by receiver and method name.
+ * @param stack Scope stack to search.
+ * @param receiver Receiver type.
+ * @param name Method name.
+ * @return Matching function symbol, or `NULL` when absent.
+ */
+SymbolData *symtable_find_ext_method(const ScopeStack *stack, DataType receiver, const char *name);
+
+/**
+ * @brief Updates a function return type and marks it resolved.
+ * @param symbol Function symbol to update.
+ * @param type New return type.
+ * @return `true` when the function was updated, otherwise `false`.
+ */
+bool symtable_set_return_type(SymbolData *symbol, DataType type);
+
+/**
+ * @brief Updates a function state.
+ * @param symbol Function symbol to update.
+ * @param state New state.
+ * @return `true` when the function state was updated, otherwise `false`.
+ */
+bool symtable_set_func_state(SymbolData *symbol, FuncState state);
+
+/**
+ * @brief Initializes the builtins in the global scope.
+ * @param stack Scope stack to populate.
+ * @return `true` when all builtins were inserted, otherwise `false`.
+ */
+bool symtable_init_builtins(ScopeStack *stack);
 
 /**
  * @brief Finds symbol using local-to-global shadowing order.
