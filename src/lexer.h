@@ -19,10 +19,10 @@ typedef struct {
     int capacity;
 } DynamicString;
 
-bool initString(DynamicString *dstr);
-bool appendChar(DynamicString *dstr, char c);
-void freeString(DynamicString *dstr);
+bool init_string(DynamicString *dstr);
+bool append_char(DynamicString *dstr, char c);
+void free_string(DynamicString *dstr);
 
-Token getToken(void);
+Token get_token(void);
 
 #endif
