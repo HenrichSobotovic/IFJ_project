@@ -374,6 +374,18 @@ Token get_token(void) {
     bool tab_in_indent = false;
     bool comment_on_blank_line = false;
 
+    // indentation of the first physical line of the current logical line
+    static int logical_indent = 0;
+
+    // true while the leading whitespace of a line inside parentheses is being measured
+    static bool paren_line_start = false;
+
+    // number of leading spaces of the current line inside parentheses
+    static int paren_indent = 0;
+
+    // true if the leading whitespace of the line inside parentheses contains a tab
+    static bool paren_tab = false;
+
     Token token;
     initToken(&token);
 
@@ -434,11 +446,15 @@ Token get_token(void) {
                     free_string(&dstr);
                     indent_free();
                     paren_depth = 0;
+                    paren_line_start = false;
                     return token;
                 }
 
                 else if (c == '\n' || c == '\r') {
                     if (paren_depth > 0) {
+                        paren_line_start = true;
+                        paren_indent = 0;
+                        paren_tab = false;
                         continue;
                     }
 
@@ -452,6 +468,22 @@ Token get_token(void) {
                     token.type = TOKEN_EOL;
                     free_string(&dstr);
                     return token;
+                }
+
+                else if (paren_line_start && c == ' ') {
+                    paren_indent++;
+                } 
+                
+                else if (paren_line_start && c == '\t') {
+                    paren_tab = true;
+                } 
+                
+                else if (paren_line_start && !(c == '/' && is_comment())) {
+                    paren_line_start = false;
+                    if (paren_tab || (paren_indent <= logical_indent)) {
+                        lexical_error(&dstr);
+                    }
+                    ungetc(c, stdin);
                 }
 
                 else if (c == ' ' && is_start_of_line) {
@@ -474,6 +506,7 @@ Token get_token(void) {
                 else if (is_start_of_line) {
                     ungetc(c, stdin);
                     is_start_of_line = false;
+                    logical_indent = line_indent;
 
                     if (tab_in_indent) {
                         lexical_error(&dstr);
