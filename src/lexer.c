@@ -336,6 +336,20 @@ static void indent_free(void) {
 }
 
 /**
+ * @brief checks that only whitespace follows on the line after a block comment with a new line.
+ * Spaces and tabs are skipped, the first other character is returned back to stdin.
+ * @return true if a new line or EOF follows, otherwise false.
+ */
+static bool rest_of_line_is_empty(void) {
+    int c = fgetc(stdin);
+    while (c == ' ' || c == '\t') {
+        c = fgetc(stdin);
+    }
+    ungetc(c, stdin);
+    return (c == '\n' || c == '\r' || c == EOF);
+}
+
+/**
  * @brief main function of lexical analyzer.
  * Function is reading characters from stdin character after character
  * and using finite state machine (FSM) to connect them into offical tokens
@@ -472,12 +486,12 @@ Token get_token(void) {
 
                 else if (paren_line_start && c == ' ') {
                     paren_indent++;
-                } 
-                
+                }
+
                 else if (paren_line_start && c == '\t') {
                     paren_tab = true;
-                } 
-                
+                }
+
                 else if (paren_line_start && !(c == '/' && is_comment())) {
                     paren_line_start = false;
                     if (paren_tab || (paren_indent <= logical_indent)) {
@@ -1258,6 +1272,10 @@ Token get_token(void) {
                         dstr.length = 0;
                         dstr.str[0] = '\0';
                         if (comment_has_newline && paren_depth == 0) {
+                            if (!rest_of_line_is_empty()) {
+                                lexical_error(&dstr);
+                            }
+
                             is_start_of_line = true;
                             if (comment_on_blank_line) {
                                 line_indent = 0;
