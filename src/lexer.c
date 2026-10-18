@@ -349,6 +349,12 @@ static bool rest_of_line_is_empty(void) {
     return (c == '\n' || c == '\r' || c == EOF);
 }
 
+static Token finish_token(DynamicString *str, Token token, TokenType type) {
+    token.type = type;
+    free_string(str);
+    return token;
+}
+
 /**
  * @brief main function of lexical analyzer.
  * Function is reading characters from stdin character after character
@@ -446,22 +452,16 @@ Token get_token(void) {
                 if (c == EOF) {
                     if (!is_start_of_line) {
                         is_start_of_line = true;
-                        token.type = TOKEN_EOL;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_EOL);
                     }
                     if (indent_top > 0) {
                         indent_top--;
-                        token.type = TOKEN_DEDENT;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_DEDENT);
                     }
-                    token.type = TOKEN_EOF;
-                    free_string(&dstr);
                     indent_free();
                     paren_depth = 0;
                     paren_line_start = false;
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_EOF);
                 }
 
                 else if (c == '\n' || c == '\r') {
@@ -479,9 +479,7 @@ Token get_token(void) {
                     }
 
                     is_start_of_line = true;
-                    token.type = TOKEN_EOL;
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_EOL);
                 }
 
                 else if (paren_line_start && c == ' ') {
@@ -529,9 +527,7 @@ Token get_token(void) {
                     int previous_indent = indent_level();
                     if (line_indent > previous_indent) {
                         indent_push(line_indent);
-                        token.type = TOKEN_INDENT;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_INDENT);
                     } else if (line_indent < previous_indent) {
                         while (indent_top > 0 && indent_stack[indent_top] > line_indent) {
                             indent_top--;
@@ -541,9 +537,7 @@ Token get_token(void) {
                             lexical_error(&dstr);
                         }
                         pending_dedents--;
-                        token.type = TOKEN_DEDENT;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_DEDENT);
                     }
                 }
 
@@ -566,21 +560,15 @@ Token get_token(void) {
                     }
 
                     else if (c == '+') {
-                        token.type = TOKEN_PLUS;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_PLUS);
                     }
 
                     else if (c == '-') {
-                        token.type = TOKEN_MINUS;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_MINUS);
                     }
 
                     else if (c == '*') {
-                        token.type = TOKEN_MUL;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_MUL);
                     }
 
                     else if (c == '/') {
@@ -610,36 +598,26 @@ Token get_token(void) {
 
                     else if (c == '(') {
                         paren_depth++;
-                        token.type = TOKEN_LPAREN;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_LPAREN);
                     }
 
                     else if (c == ')') {
                         if (paren_depth > 0) {
                             paren_depth--;
                         }
-                        token.type = TOKEN_RPAREN;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_RPAREN);
                     }
 
                     else if (c == ':') {
-                        token.type = TOKEN_COLON;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_COLON);
                     }
 
                     else if (c == ';') {
-                        token.type = TOKEN_SEMICOLON;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_SEMICOLON);
                     }
 
                     else if (c == ',') {
-                        token.type = TOKEN_COMMA;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_COMMA);
                     }
 
                     else if (c == '.') {
@@ -667,14 +645,10 @@ Token get_token(void) {
                     else if (c == '}') {
                         if (interpolated_state == 3) {
                             interpolated_state = 1;
-                            token.type = TOKEN_STR_INTERP_EXPR_END;
-                            free_string(&dstr);
-                            return token;
+                            return finish_token(&dstr, token, TOKEN_STR_INTERP_EXPR_END);
                         } else if (interpolated_state == 6) {
                             interpolated_state = 4;
-                            token.type = TOKEN_STR_INTERP_EXPR_END;
-                            free_string(&dstr);
-                            return token;
+                            return finish_token(&dstr, token, TOKEN_STR_INTERP_EXPR_END);
                         } else {
                             lexical_error(&dstr);
                         }
@@ -691,10 +665,8 @@ Token get_token(void) {
             // is an error. The prefix s directly followed by '"' starts an interpolated string.
             case STATE_ID_KW:
                 if (c == '"' && dstr.length == 1 && dstr.str[0] == 's' && interpolated_state != 2) {
-                    token.type = TOKEN_STR_INTERP_QOUTE;
                     interpolated_state = 1;
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_STR_INTERP_QOUTE);
                 } else if (is_identificator_char(c)) {
                     append_char_check(&dstr, (char)c);
                 } else {
@@ -766,10 +738,8 @@ Token get_token(void) {
                 }
 
                 else {
-                    token.type = TOKEN_DOT;
                     ungetc(c, stdin);
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_DOT);
                 }
 
                 break;
@@ -958,8 +928,7 @@ Token get_token(void) {
                         lexical_error(&dstr);
                     }
                     ungetc(c, stdin);
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, token.type);
                 }
                 break;
 
@@ -991,10 +960,8 @@ Token get_token(void) {
                             ungetc(c, stdin);
                             return token;
                         }
-                        token.type = TOKEN_STR_INTERP_QOUTE;
                         interpolated_state = 0;
-                        free_string(&dstr);
-                        return token;
+                        return finish_token(&dstr, token, TOKEN_STR_INTERP_QOUTE);
                     }
                     token.type = TOKEN_STRING_LITERAL;
                     token.attribute.stringValue = dstr.str;
@@ -1012,16 +979,12 @@ Token get_token(void) {
                         if (next_c == '$') {
                             append_char_check(&dstr, '$');
                         } else if (next_c == '{') {
-                            token.type = TOKEN_STR_INTERP_EXPR_START;
                             interpolated_state = 3;
-                            free_string(&dstr);
-                            return token;
+                            return finish_token(&dstr, token, TOKEN_STR_INTERP_EXPR_START);
                         } else if (is_letter(next_c) || next_c == '_') {
-                            token.type = TOKEN_STR_INTERP_VAR;
                             interpolated_state = 2;
                             ungetc(next_c, stdin);
-                            free_string(&dstr);
-                            return token;
+                            return finish_token(&dstr, token, TOKEN_STR_INTERP_VAR);
                         } else {
                             lexical_error(&dstr);
                         }
@@ -1049,9 +1012,7 @@ Token get_token(void) {
                                 return token;
                             }
                             interpolated_state = 0;
-                            token.type = TOKEN_STR_INTERP_QOUTE;
-                            free_string(&dstr);
-                            return token;
+                            return finish_token(&dstr, token, TOKEN_STR_INTERP_QOUTE);
                         }
                         token.type = TOKEN_STRING_LITERAL;
                         token.attribute.stringValue = dstr.str;
@@ -1075,16 +1036,12 @@ Token get_token(void) {
                         if (next_c == '$') {
                             append_char_check(&dstr, '$');
                         } else if (is_letter(next_c) || next_c == '_') {
-                            token.type = TOKEN_STR_INTERP_VAR;
                             interpolated_state = 5;
                             ungetc(next_c, stdin);
-                            free_string(&dstr);
-                            return token;
+                            return finish_token(&dstr, token, TOKEN_STR_INTERP_VAR);
                         } else if (next_c == '{') {
-                            token.type = TOKEN_STR_INTERP_EXPR_START;
                             interpolated_state = 6;
-                            free_string(&dstr);
-                            return token;
+                            return finish_token(&dstr, token, TOKEN_STR_INTERP_EXPR_START);
                         } else {
                             lexical_error(&dstr);
                         }
@@ -1120,69 +1077,49 @@ Token get_token(void) {
             // After '='. Next '=' makes ==, otherwise it is the assignment.
             case STATE_ASSIGN:
                 if (c == '=') {
-                    token.type = TOKEN_EQ;
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_EQ);
                 } else {
-                    token.type = TOKEN_ASSIGN;
                     ungetc(c, stdin);
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_ASSIGN);
                 }
                 break;
 
             // After '<'. Next '=' makes <=, '-' makes <-, otherwise it is <.
             case STATE_LESS_THAN:
                 if (c == '=') {
-                    token.type = TOKEN_LTE;
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_LTE);
                 } else if (c == '-') {
-                    token.type = TOKEN_LARROW;
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_LARROW);
                 } else {
-                    token.type = TOKEN_LT;
                     ungetc(c, stdin);
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_LT);
                 }
                 break;
 
             // After '>'. Next '=' makes >=, otherwise it is >.
             case STATE_GREATER_THAN:
                 if (c == '=') {
-                    token.type = TOKEN_GTE;
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_GTE);
                 } else {
-                    token.type = TOKEN_GT;
                     ungetc(c, stdin);
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_GT);
                 }
                 break;
 
             // After '!'. Next '=' makes !=, otherwise it is the negation.
             case STATE_NOT:
                 if (c == '=') {
-                    token.type = TOKEN_NEQ;
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_NEQ);
                 } else {
-                    token.type = TOKEN_NOT;
                     ungetc(c, stdin);
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_NOT);
                 }
                 break;
 
             // After the first '&'. The second '&' must follow, otherwise it is a lexical error.
             case STATE_AND:
                 if (c == '&') {
-                    token.type = TOKEN_AND;
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_AND);
                 } else {
                     lexical_error(&dstr);
                 }
@@ -1191,9 +1128,7 @@ Token get_token(void) {
             // After the first '|'. The second '|' must follow, otherwise it is a lexical error.
             case STATE_OR:
                 if (c == '|') {
-                    token.type = TOKEN_OR;
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_OR);
                 } else {
                     lexical_error(&dstr);
                 }
@@ -1210,10 +1145,8 @@ Token get_token(void) {
                     comment_on_blank_line = is_start_of_line;
                     state = STATE_BLOCK_COMMENT;
                 } else {
-                    token.type = TOKEN_DIV;
                     ungetc(c, stdin);
-                    free_string(&dstr);
-                    return token;
+                    return finish_token(&dstr, token, TOKEN_DIV);
                 }
                 break;
 
@@ -1282,9 +1215,7 @@ Token get_token(void) {
                                 tab_in_indent = false;
                                 state = STATE_START;
                             } else {
-                                token.type = TOKEN_EOL;
-                                free_string(&dstr);
-                                return token;
+                                return finish_token(&dstr, token, TOKEN_EOL);
                             }
                         } else {
                             state = STATE_START;
