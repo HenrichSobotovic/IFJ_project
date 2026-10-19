@@ -91,8 +91,8 @@ const char *tokenTypeToString(TokenType type) {
             return "TOKEN_DOUBLE_LITERAL";
         case TOKEN_BOOL_LITERAL:
             return "TOKEN_BOOL_LITERAL";
-        case TOKEN_STR_INTERP_QOUTE:
-            return "TOKEN_STR_INTERP_QOUTE";
+        case TOKEN_STR_INTERP_QUOTE:
+            return "TOKEN_STR_INTERP_QUOTE";
         case TOKEN_STR_INTERP_VAR:
             return "TOKEN_STR_INTERP_VAR";
         case TOKEN_STR_INTERP_EXPR_START:
