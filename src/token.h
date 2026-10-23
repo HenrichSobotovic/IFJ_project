@@ -106,7 +106,7 @@ typedef struct {
  * @brief declaration of functions implemented in token.c for token management.
  *
  */
-void initToken(Token *token);
-void freeToken(Token *token);
-const char *tokenTypeToString(TokenType type);
+void init_token(Token *token);
+void free_token(Token *token);
+const char *token_type_to_string(TokenType type);
 #endif

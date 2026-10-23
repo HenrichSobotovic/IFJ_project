@@ -6,7 +6,7 @@
  * @brief initializes token structure with default values.
  * @param token pointer to the token structure to initialize.
  */
-void initToken(Token *token) {
+void init_token(Token *token) {
     token->type = TOKEN_EOF;
     token->attribute.stringValue = NULL;
     token->line = 0;
@@ -16,7 +16,7 @@ void initToken(Token *token) {
  * @brief frees the memory allocated for token structure.
  * @param token pointer to the token structure to free.
  */
-void freeToken(Token *token) {
+void free_token(Token *token) {
     if (token == NULL) {
         return;
     }
@@ -32,7 +32,7 @@ void freeToken(Token *token) {
  * @param type the token type to convert.
  * @return string representing the token type.
  */
-const char *tokenTypeToString(TokenType type) {
+const char *token_type_to_string(TokenType type) {
     switch (type) {
         case TOKEN_KW_DO:
             return "TOKEN_KW_DO";
