@@ -401,7 +401,7 @@ Token get_token(void) {
     static bool paren_tab = false;
 
     Token token;
-    initToken(&token);
+    init_token(&token);
 
     // dedent tokens waiting from the previous call are returned first
     if (pending_dedents > 0) {
