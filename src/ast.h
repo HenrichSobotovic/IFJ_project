@@ -19,6 +19,7 @@
 typedef enum {
     AST_PROGRAM,
     AST_FUNCTION_DEF,
+    AST_RETURN,
     AST_VAR_DEF,
     AST_VAR_ASSIGN,
     AST_IF_STATEMENT,
@@ -165,8 +166,16 @@ typedef struct {
     DataType return_type;
     ASTNode *body;
     bool return_type_declared;
+    bool is_main;
     ASTNode *extension_receiver;
 } ASTFunctionDef;
+
+/**
+ * @brief Return-statement payload.
+ */
+typedef struct {
+    ASTNode *expression;
+} ASTReturn;
 
 /**
  * @brief Program payload.
@@ -208,6 +217,7 @@ struct ASTNode {
     union {
         ASTProgram program;
         ASTFunctionDef function_def;
+        ASTReturn return_stmt;
         ASTVarDef var_def;
         ASTVarAssign var_assign;
         ASTIfStatement if_statement;
@@ -246,11 +256,19 @@ ASTNode *create_program_node(ASTNode *declarations);
  * @param body Function body.
  * @param return_type_declared Whether the return type is explicitly declared.
  * @param extension_receiver Extension receiver parameter, or NULL for normal functions.
+ * @param is_main Whether the function has the @main annotation.
  * @return Newly allocated node, or NULL on allocation failure.
  */
 ASTNode *create_function_def_node(char *name, ASTNode *param_lists, DataType return_type,
                                   ASTNode *body, bool return_type_declared,
-                                  ASTNode *extension_receiver);
+                                  ASTNode *extension_receiver, bool is_main);
+
+/**
+ * @brief Creates a return statement node.
+ * @param expression Return expression, or NULL for a bare return.
+ * @return Newly allocated node, or NULL on allocation failure.
+ */
+ASTNode *create_return_node(ASTNode *expression);
 
 /**
  * @brief Creates a variable definition node.

@@ -226,7 +226,7 @@ static void lexical_error(DynamicString *dstr) {
  */
 static Token finished_int(DynamicString *dstr, Token token, int c) {
     token.type = TOKEN_INT_LITERAL;
-    token.attribute.intValue = atoi(dstr->str);
+    token.attribute.int_value = atoi(dstr->str);
     ungetc(c, stdin);
     free_string(dstr);
     return token;
@@ -241,7 +241,7 @@ static Token finished_int(DynamicString *dstr, Token token, int c) {
  */
 static Token finished_double(DynamicString *dstr, Token token, int c) {
     token.type = TOKEN_DOUBLE_LITERAL;
-    token.attribute.doubleValue = atof(dstr->str);
+    token.attribute.double_value = atof(dstr->str);
     ungetc(c, stdin);
     free_string(dstr);
     return token;
@@ -264,7 +264,7 @@ static Token finished_double_with_suffix(DynamicString *dstr, Token token) {
 
     ungetc(next_c, stdin);
     token.type = TOKEN_DOUBLE_LITERAL;
-    token.attribute.doubleValue = atof(dstr->str);
+    token.attribute.double_value = atof(dstr->str);
     free_string(dstr);
     return token;
 }
@@ -706,11 +706,11 @@ Token get_token(void) {
 
                     if (strcmp(dstr.str, "true") == 0) {
                         token.type = TOKEN_BOOL_LITERAL;
-                        token.attribute.boolValue = true;
+                        token.attribute.bool_value = true;
                         free_string(&dstr);
                     } else if (strcmp(dstr.str, "false") == 0) {
                         token.type = TOKEN_BOOL_LITERAL;
-                        token.attribute.boolValue = false;
+                        token.attribute.bool_value = false;
                         free_string(&dstr);
                     } else {
                         TokenType kw_type = keyword_check(dstr.str);
@@ -722,7 +722,7 @@ Token get_token(void) {
                                 lexical_error(&dstr);
                             } else {
                                 token.type = TOKEN_IDENTIFIER;
-                                token.attribute.stringValue = dstr.str;
+                                token.attribute.string_value = dstr.str;
                             }
                         }
                     }
@@ -987,7 +987,7 @@ Token get_token(void) {
                     if (interpolated_state == 1) {
                         if (dstr.length > 0) {
                             token.type = TOKEN_STRING_LITERAL;
-                            token.attribute.stringValue = dstr.str;
+                            token.attribute.string_value = dstr.str;
                             ungetc(c, stdin);
                             return token;
                         }
@@ -997,14 +997,14 @@ Token get_token(void) {
                         return token;
                     }
                     token.type = TOKEN_STRING_LITERAL;
-                    token.attribute.stringValue = dstr.str;
+                    token.attribute.string_value = dstr.str;
                     return token;
                 } else if (c == '\\') {
                     state = STATE_STR_ESCAPE;
                 } else if (c == '$' && interpolated_state == 1) {
                     if (dstr.length > 0) {
                         token.type = TOKEN_STRING_LITERAL;
-                        token.attribute.stringValue = dstr.str;
+                        token.attribute.string_value = dstr.str;
                         ungetc(c, stdin);
                         return token;
                     } else {
@@ -1045,7 +1045,7 @@ Token get_token(void) {
                             if (dstr.length > 0) {
                                 interpolated_state = 7;
                                 token.type = TOKEN_STRING_LITERAL;
-                                token.attribute.stringValue = dstr.str;
+                                token.attribute.string_value = dstr.str;
                                 return token;
                             }
                             interpolated_state = 0;
@@ -1054,7 +1054,7 @@ Token get_token(void) {
                             return token;
                         }
                         token.type = TOKEN_STRING_LITERAL;
-                        token.attribute.stringValue = dstr.str;
+                        token.attribute.string_value = dstr.str;
                         return token;
                     }
                 } else if (c == EOF) {
@@ -1067,7 +1067,7 @@ Token get_token(void) {
 
                     if (dstr.length > 0) {
                         token.type = TOKEN_STRING_LITERAL;
-                        token.attribute.stringValue = dstr.str;
+                        token.attribute.string_value = dstr.str;
                         ungetc(c, stdin);
                         return token;
                     } else {

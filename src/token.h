@@ -6,6 +6,7 @@
  * @brief enum representing the different types of tokens.
  */
 typedef enum {
+    TOKEN_UNKNOWN,
 
     // keywords
     TOKEN_KW_DO,
@@ -86,10 +87,10 @@ typedef enum {
  * @brief union for storing the attribute of a token.
  */
 typedef union {
-    int intValue;
-    double doubleValue;
-    char *stringValue;
-    bool boolValue;
+    int int_value;
+    double double_value;
+    char *string_value;
+    bool bool_value;
 } TokenAttribute;
 
 /**

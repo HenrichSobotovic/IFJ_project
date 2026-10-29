@@ -58,7 +58,7 @@ ASTNode *create_program_node(ASTNode *declarations) {
 
 ASTNode *create_function_def_node(char *name, ASTNode *param_lists, DataType return_type,
                                   ASTNode *body, bool return_type_declared,
-                                  ASTNode *extension_receiver) {
+                                  ASTNode *extension_receiver, bool is_main) {
     ASTNode *node = calloc(1, sizeof(*node));
     if (node == NULL) {
         handle_allocation_failure();
@@ -71,7 +71,20 @@ ASTNode *create_function_def_node(char *name, ASTNode *param_lists, DataType ret
     node->data.function_def.return_type = return_type;
     node->data.function_def.body = body;
     node->data.function_def.return_type_declared = return_type_declared;
+    node->data.function_def.is_main = is_main;
     node->data.function_def.extension_receiver = extension_receiver;
+    node->next = NULL;
+    return node;
+}
+
+ASTNode *create_return_node(ASTNode *expression) {
+    ASTNode *node = calloc(1, sizeof(*node));
+    if (node == NULL) {
+        handle_allocation_failure();
+    }
+
+    node->type = AST_RETURN;
+    node->data.return_stmt.expression = expression;
     node->next = NULL;
     return node;
 }
@@ -345,6 +358,10 @@ void free_ast(ASTNode *node) {
                 free_ast(node->data.function_def.param_lists);
                 free_ast(node->data.function_def.body);
                 free_ast(node->data.function_def.extension_receiver);
+                break;
+
+            case AST_RETURN:
+                free_ast(node->data.return_stmt.expression);
                 break;
 
             case AST_VAR_DEF:
