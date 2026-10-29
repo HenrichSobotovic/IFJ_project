@@ -8,6 +8,8 @@
 
 #include <stdlib.h>
 
+#include "error.h"
+
 void expr_stack_init(ExprStack *stack) {
     if (stack != NULL) {
         stack->top = NULL;
@@ -21,7 +23,7 @@ bool expr_stack_push(ExprStack *stack, ExprStackItem item) {
 
     ExprStackNode *new_node = malloc(sizeof(ExprStackNode));
     if (new_node == NULL) {
-        return false;
+        print_error(ERR_INTERNAL);
     }
 
     new_node->item = item;
@@ -94,7 +96,7 @@ bool expr_stack_insert_shift_after_top_term(ExprStack *stack) {
     }
     ExprStackNode *shift_node = malloc(sizeof(ExprStackNode));
     if (shift_node == NULL) {
-        return false;
+        print_error(ERR_INTERNAL);
     }
     ExprStackItem shift_item = {
         .type = EXPR_STACK_SHIFT, .token = {0}, .ast_node = NULL, .prec_symbol_group = PREC_I};

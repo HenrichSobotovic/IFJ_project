@@ -8,10 +8,13 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "expr_stack.h"
 #include "expr_table.h"
 #include "lexer.h"
+#include "parser.h"
+
 static bool is_unary_operator(TokenType type) {
     switch (type) {
         case TOKEN_MINUS:
@@ -117,16 +120,23 @@ static bool reduce_handle(ExprStack *stack) {
                               .token = {0},
                               .ast_node = new_node,
                               .prec_symbol_group = PREC_I};
-    return expr_stack_push(stack, new_item);
+    if (!expr_stack_push(stack, new_item)) {
+        expr_stack_free(stack);
+        return false;
+    }
+    return true;
 }
-ASTNode *parse_expression(Token *current_token) {
+ASTNode *parse_expression_ast(Token *current_token) {
     ExprStack stack;
     int paren_depth = 0;
     expr_stack_init(&stack);
 
     ExprStackItem dollar_item = {
         .type = EXPR_STACK_TERM, .token = {0}, .ast_node = NULL, .prec_symbol_group = PREC_DOLLAR};
-    expr_stack_push(&stack, dollar_item);
+    if (!expr_stack_push(&stack, dollar_item)) {
+        expr_stack_free(&stack);
+        return NULL;
+    }
     TokenType prev_token_type = TOKEN_UNKNOWN;
     bool expr_done = false;
 
@@ -146,7 +156,14 @@ ASTNode *parse_expression(Token *current_token) {
                          prev_token_type == TOKEN_NOT);
 
         PrecSymbolGroup input_prec;
-        if (current_token->type == TOKEN_RPAREN && paren_depth == 0) {
+        bool is_for_keyword = current_token->type == TOKEN_IDENTIFIER &&
+                              current_token->attribute.string_value != NULL &&
+                              (!strcmp(current_token->attribute.string_value, "to") ||
+                               !strcmp(current_token->attribute.string_value, "until") ||
+                               !strcmp(current_token->attribute.string_value, "by"));
+        if (paren_depth == 0 && !is_unary && is_for_keyword) {
+            input_prec = PREC_DOLLAR;
+        } else if (current_token->type == TOKEN_RPAREN && paren_depth == 0) {
             input_prec = PREC_DOLLAR;
         } else {
             input_prec = get_prec_symbol_group(current_token->type, is_unary);
@@ -163,12 +180,15 @@ ASTNode *parse_expression(Token *current_token) {
                                       .prec_symbol_group = input_prec,
                                       .token = *current_token,
                                       .ast_node = NULL};
-                expr_stack_push(&stack, item);
+                if (!expr_stack_push(&stack, item)) {
+                    expr_stack_free(&stack);
+                    return NULL;
+                }
                 if (current_token->type == TOKEN_LPAREN) {
                     paren_depth++;
                 }
                 prev_token_type = current_token->type;
-                *current_token = get_token();
+                *current_token = get_next_token();
                 break;
             }
             case '=': {
@@ -176,12 +196,15 @@ ASTNode *parse_expression(Token *current_token) {
                                       .prec_symbol_group = input_prec,
                                       .token = *current_token,
                                       .ast_node = NULL};
-                expr_stack_push(&stack, item);
+                if (!expr_stack_push(&stack, item)) {
+                    expr_stack_free(&stack);
+                    return NULL;
+                }
                 if (current_token->type == TOKEN_RPAREN) {
                     paren_depth--;
                 }
                 prev_token_type = current_token->type;
-                *current_token = get_token();
+                *current_token = get_next_token();
                 break;
             }
             case '>': {  // REDUCE
