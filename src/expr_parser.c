@@ -137,7 +137,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
         expr_stack_free(&stack);
         return NULL;
     }
-    TokenType prev_token_type = TOKEN_UNKNOWN;
+    TokenType prev_token_type = TOKEN_EOF;
     bool expr_done = false;
 
     while (!expr_done) {
@@ -146,7 +146,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
             expr_stack_free(&stack);
             return NULL;
         }
-        bool is_unary = (prev_token_type == TOKEN_UNKNOWN || prev_token_type == TOKEN_LPAREN ||
+        bool is_unary = (prev_token_type == TOKEN_EOF || prev_token_type == TOKEN_LPAREN ||
                          prev_token_type == TOKEN_PLUS || prev_token_type == TOKEN_MINUS ||
                          prev_token_type == TOKEN_MUL || prev_token_type == TOKEN_DIV ||
                          prev_token_type == TOKEN_EQ || prev_token_type == TOKEN_NEQ ||
