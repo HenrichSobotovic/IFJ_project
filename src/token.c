@@ -8,7 +8,7 @@
  */
 void init_token(Token *token) {
     token->type = TOKEN_EOF;
-    token->attribute.stringValue = NULL;
+    token->attribute.string_value = NULL;
     token->line = 0;
     token->column = 0;
 }
@@ -21,9 +21,9 @@ void free_token(Token *token) {
         return;
     }
     if (token->type == TOKEN_STRING_LITERAL || token->type == TOKEN_IDENTIFIER) {
-        if (token->attribute.stringValue != NULL) {
-            free(token->attribute.stringValue);
-            token->attribute.stringValue = NULL;
+        if (token->attribute.string_value != NULL) {
+            free(token->attribute.string_value);
+            token->attribute.string_value = NULL;
         }
     }
 }
