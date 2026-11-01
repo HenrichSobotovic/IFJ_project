@@ -258,9 +258,9 @@ static void test_expr_stack_memory_cleanup(void) {
 
     // Push a terminal with allocated token string
     Token tok;
-    initToken(&tok);
+    init_token(&tok);
     tok.type = TOKEN_IDENTIFIER;
-    tok.attribute.stringValue = strdup("identifier_name");
+    tok.attribute.string_value = strdup("identifier_name");
     ExprStackItem item_term = {.type = EXPR_STACK_TERM, .token = tok, .prec_symbol_group = PREC_I};
     expr_stack_push(&stack, item_term);
 
@@ -511,6 +511,223 @@ static void test_parser_syntax_errors(void) {
     // Non-associative equality chaining: 'a == b == c'
     ast = parse_expression_from_string("a == b == c\n", NULL);
     TEST_ASSERT(ast == NULL, "Reject 'a == b == c' (non-associative chaining)");
+
+    // Missing else branch in if-expression
+    ast = parse_expression_from_string("if x > 0 then 1\n", NULL);
+    TEST_ASSERT(ast == NULL, "Reject 'if x > 0 then 1' (missing else in expression)");
+}
+
+/* ========================================================================= */
+/*                      4. TEST EXTENSIONS IN EXPR_PARSER                    */
+/* ========================================================================= */
+
+static void test_parser_function_calls(void) {
+    printf("Running test_parser_function_calls (5.1 FUNEXP, 5.10 PARAMLISTS)...\n");
+
+    // foo() - 0-argument call
+    ASTNode *ast = parse_expression_from_string("foo()\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'foo()'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_FUNC_CALL, "Root is func call");
+    TEST_ASSERT(ast != NULL && !strcmp(ast->data.func_call.name, "foo"), "Name is 'foo'");
+    TEST_ASSERT(ast != NULL && ast->data.func_call.arg_lists != NULL, "Arg list exists");
+    TEST_ASSERT(ast != NULL && ast->data.func_call.arg_lists->data.arg_list.arguments == NULL,
+                "0 arguments");
+    free_ast(ast);
+
+    // foo(a, b) - 2-argument call
+    ast = parse_expression_from_string("foo(a, b)\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'foo(a, b)'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_FUNC_CALL, "Root is func call");
+    TEST_ASSERT(ast != NULL && ast->data.func_call.arg_lists != NULL, "Arg list exists");
+    ASTNode *first_arg = ast ? ast->data.func_call.arg_lists->data.arg_list.arguments : NULL;
+    TEST_ASSERT(first_arg != NULL && first_arg->type == AST_IDENTIFIER &&
+                    !strcmp(first_arg->data.identifier.name, "a"),
+                "First arg is 'a'");
+    ASTNode *second_arg = first_arg ? first_arg->next : NULL;
+    TEST_ASSERT(second_arg != NULL && second_arg->type == AST_IDENTIFIER &&
+                    !strcmp(second_arg->data.identifier.name, "b"),
+                "Second arg is 'b'");
+    free_ast(ast);
+
+    // 2 * factorial(readInt() + 1) - nested calls in arithmetic
+    ast = parse_expression_from_string("2 * factorial(readInt() + 1)\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse '2 * factorial(readInt() + 1)'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP, "Root is binary op");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.op == TOKEN_MUL, "Root op is MUL");
+    ASTNode *call_fact = ast ? ast->data.binary_op.right : NULL;
+    TEST_ASSERT(call_fact != NULL && call_fact->type == AST_FUNC_CALL &&
+                    !strcmp(call_fact->data.func_call.name, "factorial"),
+                "Right is factorial call");
+    ASTNode *fact_arg =
+        call_fact ? call_fact->data.func_call.arg_lists->data.arg_list.arguments : NULL;
+    TEST_ASSERT(fact_arg != NULL && fact_arg->type == AST_BINARY_OP &&
+                    fact_arg->data.binary_op.op == TOKEN_PLUS,
+                "Factorial arg is binary PLUS");
+    ASTNode *fact_arg_left = fact_arg ? fact_arg->data.binary_op.left : NULL;
+    TEST_ASSERT(fact_arg_left != NULL && fact_arg_left->type == AST_FUNC_CALL &&
+                    !strcmp(fact_arg_left->data.func_call.name, "readInt"),
+                "fact arg left is readInt() call");
+    free_ast(ast);
+
+    // add(x)(y)(1) - 5.10 PARAMLISTS multiple parameter lists
+    ast = parse_expression_from_string("add(x)(y)(1)\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'add(x)(y)(1)'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_FUNC_CALL, "Root is func call");
+    TEST_ASSERT(ast != NULL && !strcmp(ast->data.func_call.name, "add"), "Name is 'add'");
+    ASTNode *list1 = ast ? ast->data.func_call.arg_lists : NULL;
+    TEST_ASSERT(list1 != NULL && list1->data.arg_list.arguments != NULL, "List 1 exists");
+    ASTNode *list2 = list1 ? list1->next : NULL;
+    TEST_ASSERT(list2 != NULL && list2->data.arg_list.arguments != NULL, "List 2 exists");
+    ASTNode *list3 = list2 ? list2->next : NULL;
+    TEST_ASSERT(list3 != NULL && list3->data.arg_list.arguments != NULL, "List 3 exists");
+    TEST_ASSERT(list3 != NULL && list3->next == NULL, "Only 3 lists");
+    free_ast(ast);
+}
+
+static void test_parser_member_access(void) {
+    printf("Running test_parser_member_access (5.4 VALMEM, 5.9 EXTKW)...\n");
+
+    // "abc".length
+    ASTNode *ast = parse_expression_from_string("\"abc\".length\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse '\"abc\".length'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_MEMBER_ACCESS, "Root is member access");
+    TEST_ASSERT(ast != NULL && !strcmp(ast->data.member_access.member_name, "length"),
+                "Member is 'length'");
+    TEST_ASSERT(ast != NULL && ast->data.member_access.object->type == AST_LITERAL_STRING,
+                "Object is string literal");
+    TEST_ASSERT(ast != NULL && ast->data.member_access.arg_lists == NULL, "No arg lists");
+    free_ast(ast);
+
+    // number.floor.toInt - chained member access
+    ast = parse_expression_from_string("number.floor.toInt\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'number.floor.toInt'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_MEMBER_ACCESS, "Root is member access");
+    TEST_ASSERT(ast != NULL && !strcmp(ast->data.member_access.member_name, "toInt"),
+                "Outer member is 'toInt'");
+    ASTNode *inner = ast ? ast->data.member_access.object : NULL;
+    TEST_ASSERT(inner != NULL && inner->type == AST_MEMBER_ACCESS, "Inner is member access");
+    TEST_ASSERT(inner != NULL && !strcmp(inner->data.member_access.member_name, "floor"),
+                "Inner member is 'floor'");
+    free_ast(ast);
+
+    // (a + b).toString - member access on parenthesized expression
+    ast = parse_expression_from_string("(a + b).toString\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse '(a + b).toString'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_MEMBER_ACCESS, "Root is member access");
+    TEST_ASSERT(ast != NULL && !strcmp(ast->data.member_access.member_name, "toString"),
+                "Member is 'toString'");
+    TEST_ASSERT(ast != NULL && ast->data.member_access.object->type == AST_BINARY_OP,
+                "Object is binary op 'a + b'");
+    free_ast(ast);
+
+    // x.twice - 5.9 EXTKW without parens
+    ast = parse_expression_from_string("x.twice\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'x.twice'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_MEMBER_ACCESS, "Root is member access");
+    TEST_ASSERT(ast != NULL && !strcmp(ast->data.member_access.member_name, "twice"),
+                "Member is 'twice'");
+    TEST_ASSERT(ast != NULL && ast->data.member_access.arg_lists == NULL, "No arg lists");
+    free_ast(ast);
+
+    // x.foo() - 5.9 EXTKW with empty parens
+    ast = parse_expression_from_string("x.foo()\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'x.foo()'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_MEMBER_ACCESS, "Root is member access");
+    TEST_ASSERT(ast != NULL && !strcmp(ast->data.member_access.member_name, "foo"),
+                "Member is 'foo'");
+    TEST_ASSERT(ast != NULL && ast->data.member_access.arg_lists != NULL, "Arg lists present");
+    free_ast(ast);
+
+    // x.plus(12) - 5.9 EXTKW with arguments
+    ast = parse_expression_from_string("x.plus(12)\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'x.plus(12)'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_MEMBER_ACCESS, "Root is member access");
+    TEST_ASSERT(ast != NULL && !strcmp(ast->data.member_access.member_name, "plus"),
+                "Member is 'plus'");
+    TEST_ASSERT(ast != NULL && ast->data.member_access.arg_lists != NULL, "Arg lists present");
+    ASTNode *plus_arg = ast ? ast->data.member_access.arg_lists->data.arg_list.arguments : NULL;
+    TEST_ASSERT(
+        plus_arg != NULL && plus_arg->type == AST_LITERAL_INT && plus_arg->data.int_val == 12,
+        "Argument is 12");
+    free_ast(ast);
+}
+
+static void test_parser_interpolated_strings(void) {
+    printf("Running test_parser_interpolated_strings (5.6 INTERPOLATEDS)...\n");
+
+    // s"plain"
+    ASTNode *ast = parse_expression_from_string("s\"plain\"\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 's\"plain\"'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_INTERPOLATED_STRING, "Root is interp string");
+    TEST_ASSERT(ast != NULL && ast->data.interpolated_string.parts != NULL, "Parts exist");
+    TEST_ASSERT(ast != NULL && ast->data.interpolated_string.parts->type == AST_LITERAL_STRING,
+                "First part is string literal");
+    free_ast(ast);
+
+    // s"hello $name"
+    ast = parse_expression_from_string("s\"hello $name\"\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 's\"hello $name\"'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_INTERPOLATED_STRING, "Root is interp string");
+    ASTNode *p1 = ast ? ast->data.interpolated_string.parts : NULL;
+    TEST_ASSERT(
+        p1 != NULL && p1->type == AST_LITERAL_STRING && !strcmp(p1->data.string_val, "hello "),
+        "Part 1 is 'hello '");
+    ASTNode *p2 = p1 ? p1->next : NULL;
+    TEST_ASSERT(
+        p2 != NULL && p2->type == AST_IDENTIFIER && !strcmp(p2->data.identifier.name, "name"),
+        "Part 2 is identifier 'name'");
+    free_ast(ast);
+
+    // s"res: ${a + b}"
+    ast = parse_expression_from_string("s\"res: ${a + b}\"\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 's\"res: ${a + b}\"'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_INTERPOLATED_STRING, "Root is interp string");
+    p1 = ast ? ast->data.interpolated_string.parts : NULL;
+    TEST_ASSERT(p1 != NULL && p1->type == AST_LITERAL_STRING, "Part 1 is string");
+    p2 = p1 ? p1->next : NULL;
+    TEST_ASSERT(p2 != NULL && p2->type == AST_BINARY_OP && p2->data.binary_op.op == TOKEN_PLUS,
+                "Part 2 is binary op PLUS");
+    free_ast(ast);
+
+    // Concatenation with interpolated string: s"hi $name" + "!"
+    ast = parse_expression_from_string("s\"hi $name\" + \"!\"\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 's\"hi $name\" + \"!\"'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP, "Root is binary op");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.op == TOKEN_PLUS, "Root op is PLUS");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.left->type == AST_INTERPOLATED_STRING,
+                "Left is interp string");
+    free_ast(ast);
+}
+
+static void test_parser_if_expressions(void) {
+    printf("Running test_parser_if_expressions (5.3 CONTROL)...\n");
+
+    // if x < 0 then 0 - x else x
+    ASTNode *ast = parse_expression_from_string("if x < 0 then 0 - x else x\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'if x < 0 then 0 - x else x'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_IF_STATEMENT, "Root is IF statement");
+    TEST_ASSERT(ast != NULL && ast->data.if_statement.condition != NULL, "Condition exists");
+    TEST_ASSERT(ast != NULL && ast->data.if_statement.then_block != NULL, "Then block exists");
+    TEST_ASSERT(ast != NULL && ast->data.if_statement.else_block != NULL, "Else block exists");
+    free_ast(ast);
+
+    // (if x < 0 then 0 - x else x) + 10 - parenthesized if-expression with arithmetic
+    ast = parse_expression_from_string("(if x < 0 then 0 - x else x) + 10\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse '(if x < 0 then 0 - x else x) + 10'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP, "Root is binary op");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.op == TOKEN_PLUS, "Op is PLUS");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.left->type == AST_IF_STATEMENT,
+                "Left is IF statement");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.right->data.int_val == 10, "Right is 10");
+    free_ast(ast);
+
+    // foo(if a then b else c) - if-expression inside function call
+    ast = parse_expression_from_string("foo(if a then b else c)\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'foo(if a then b else c)'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_FUNC_CALL, "Root is func call");
+    ASTNode *arg = ast ? ast->data.func_call.arg_lists->data.arg_list.arguments : NULL;
+    TEST_ASSERT(arg != NULL && arg->type == AST_IF_STATEMENT, "Arg is IF statement");
+    free_ast(ast);
 }
 
 /* ========================================================================= */
@@ -535,6 +752,12 @@ int main(void) {
     test_parser_relational_and_boolean();
     test_parser_outer_delimiters();
     test_parser_syntax_errors();
+
+    // 4. Extensions tests
+    test_parser_function_calls();
+    test_parser_member_access();
+    test_parser_interpolated_strings();
+    test_parser_if_expressions();
 
     printf("\n=== SUMMARY: %d/%d tests passed (%d failed) ===\n", tests_passed, tests_run,
            tests_failed);

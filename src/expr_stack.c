@@ -61,6 +61,9 @@ void expr_stack_free(ExprStack *stack) {
         if (stack->top->item.type == EXPR_STACK_NONTERM && stack->top->item.ast_node != NULL) {
             free_ast(stack->top->item.ast_node);
         } else if (stack->top->item.type == EXPR_STACK_TERM) {
+            if (stack->top->item.ast_node != NULL) {
+                free_ast(stack->top->item.ast_node);
+            }
             free_token(&stack->top->item.token);
         }
         expr_stack_pop(stack);
