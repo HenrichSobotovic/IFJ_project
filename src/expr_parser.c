@@ -122,7 +122,7 @@ static ASTNode *parse_argument_lists(Token *current_token) {
                 }
             }
         }
-        
+
         if (current_token->type != TOKEN_RPAREN) {
             if (first_arg != NULL) {
                 free_ast(first_arg);
@@ -408,7 +408,8 @@ static ASTNode *parse_if_expression(Token *current_token) {
     return create_if_node(cond, then_branch, else_branch);
 }
 /**
- * @brief parses primary atom (parenthesis, literals, identifiers, if expression, interpolated string)
+ * @brief parses primary atom (parenthesis, literals, identifiers, if expression, interpolated
+ * string)
  * @param current_token the current token
  * @return the root of the AST of the primary atom
  */
@@ -534,14 +535,14 @@ static bool reduce_handle(ExprStack *stack) {
                 }
             }
         }
-    //2. reduce -E -> E
+        // 2. reduce -E -> E
     } else if (handle_size == 2) {
         if (handle[1].type == EXPR_STACK_TERM && handle[0].type == EXPR_STACK_NONTERM &&
             is_unary_operator(handle[1].token.type) && handle[0].ast_node != NULL) {
             new_node = create_unary_op_node(handle[1].token.type, handle[0].ast_node);
             free_token(&handle[1].token);
         }
-    //3. reduce (E) -> E
+        // 3. reduce (E) -> E
     } else if (handle_size == 3) {
         if (handle[2].type == EXPR_STACK_TERM && handle[2].token.type == TOKEN_LPAREN &&
             handle[1].type == EXPR_STACK_NONTERM && handle[1].ast_node != NULL &&
@@ -571,7 +572,8 @@ static bool reduce_handle(ExprStack *stack) {
     return true;
 }
 /**
- * @brief parses the expression using LR(1) algorithm with precedence relations uses precedence table where possible if not possible switches to recursive descent(for extensions) 
+ * @brief parses the expression using LR(1) algorithm with precedence relations uses precedence
+ * table where possible if not possible switches to recursive descent(for extensions)
  * @param current_token the current token
  * @return the root of the AST of the expression
  */
@@ -596,7 +598,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
             return NULL;
         }
 
-                bool is_unary = (prev_token_type == TOKEN_EOF || prev_token_type == TOKEN_LPAREN ||
+        bool is_unary = (prev_token_type == TOKEN_EOF || prev_token_type == TOKEN_LPAREN ||
                          prev_token_type == TOKEN_PLUS || prev_token_type == TOKEN_MINUS ||
                          prev_token_type == TOKEN_MUL || prev_token_type == TOKEN_DIV ||
                          prev_token_type == TOKEN_EQ || prev_token_type == TOKEN_NEQ ||
