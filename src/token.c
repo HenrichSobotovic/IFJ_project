@@ -1,4 +1,11 @@
 
+/**
+ * @file token.c
+ * @brief contains token management functions
+ * @author ondrej pomietlo xpomieo00
+ * @date 1.10.2026
+ */
+
 #include "token.h"
 
 #include <stdlib.h>

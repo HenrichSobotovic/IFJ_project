@@ -1,5 +1,5 @@
 /**
- * @author ondrej pomietlo
+ * @author ondrej pomietlo xpomieo00
  * @file expr_stack.h
  * @brief header file for the expression stack module.
  * @date 07-10-2026

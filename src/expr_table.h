@@ -1,5 +1,5 @@
 /**
- * @author ondrej pomietlo
+ * @author ondrej pomietlo xpomieo00
  * @file expr_table.h
  * @brief header file for the expression table module.
  * @date 04-10-2026

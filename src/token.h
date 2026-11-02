@@ -1,3 +1,10 @@
+/**
+ * @file token.h
+ * @brief header file for token management
+ * @author ondrej pomietlo xpomieo00
+ * @date 1.10.2026
+ */
+
 #ifndef Token_h
 #define Token_h
 #include <stdbool.h>

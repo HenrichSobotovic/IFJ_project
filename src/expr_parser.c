@@ -1,5 +1,5 @@
 /**
- * @author ondrej pomietlo
+ * @author ondrej pomietlo xpomieo00
  * @file expr_parser.c
  * @brief implementation of the expression parser.
  * @date 07-10-2026
