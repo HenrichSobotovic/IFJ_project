@@ -63,10 +63,10 @@ static ASTNode *parse_expression_from_string(const char *input, Token *out_trail
     setvbuf(stdin, NULL, _IONBF, 0);
 
     // Prime the first token
-    Token current_token = get_token();
+    Token current_token = get_next_token();
 
     // Parse expression
-    ASTNode *root = parse_expression(&current_token);
+    ASTNode *root = parse_expression_ast(&current_token);
 
     if (out_trailing_token != NULL) {
         *out_trailing_token = current_token;
@@ -77,7 +77,7 @@ static ASTNode *parse_expression_from_string(const char *input, Token *out_trail
     // Drain remaining tokens until EOF so lexer resets internal state
     Token drain_tok;
     do {
-        drain_tok = get_token();
+        drain_tok = get_next_token();
         free_token(&drain_tok);
     } while (drain_tok.type != TOKEN_EOF);
 
@@ -164,9 +164,9 @@ static void test_expr_table_precedence_rules(void) {
     TEST_ASSERT(get_prec_table_symbol(PREC_UNARY, PREC_UNARY) == '<',
                 "UNARY < UNARY (right-assoc)");
 
-    // Non-associativity of relational and equality operators
+    // Non-associativity of relational operators and left-associativity of equality operators
     TEST_ASSERT(get_prec_table_symbol(PREC_REL, PREC_REL) == 'E', "REL vs REL is ERROR");
-    TEST_ASSERT(get_prec_table_symbol(PREC_EQ, PREC_EQ) == 'E', "EQ vs EQ is ERROR");
+    TEST_ASSERT(get_prec_table_symbol(PREC_EQ, PREC_EQ) == '>', "EQ > EQ (left-assoc)");
 
     // Relational has higher precedence than Equality
     TEST_ASSERT(get_prec_table_symbol(PREC_REL, PREC_EQ) == '>', "REL > EQ (reduce REL)");
@@ -508,9 +508,12 @@ static void test_parser_syntax_errors(void) {
     ast = parse_expression_from_string("a < b < c\n", NULL);
     TEST_ASSERT(ast == NULL, "Reject 'a < b < c' (non-associative chaining)");
 
-    // Non-associative equality chaining: 'a == b == c'
+    // Left-associative equality chaining: 'a == b == c'
     ast = parse_expression_from_string("a == b == c\n", NULL);
-    TEST_ASSERT(ast == NULL, "Reject 'a == b == c' (non-associative chaining)");
+    TEST_ASSERT(ast != NULL, "Accept left-associative 'a == b == c'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP && ast->data.binary_op.op == TOKEN_EQ,
+                "Root is EQ");
+    free_ast(ast);
 
     // Missing else branch in if-expression
     ast = parse_expression_from_string("if x > 0 then 1\n", NULL);

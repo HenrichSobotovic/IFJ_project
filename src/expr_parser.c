@@ -16,6 +16,18 @@
 #include "lexer.h"
 #include "parser.h"
 
+static char *duplicate_string(const char *str) {
+    if (str == NULL) {
+        return NULL;
+    }
+    size_t len = strlen(str);
+    char *copy = malloc(len + 1);
+    if (copy != NULL) {
+        memcpy(copy, str, len + 1);
+    }
+    return copy;
+}
+
 static bool is_unary_operator(TokenType type) {
     switch (type) {
         case TOKEN_MINUS:
@@ -509,30 +521,6 @@ static bool reduce_handle(ExprStack *stack) {
         if (handle[0].type == EXPR_STACK_TERM) {
             if (handle[0].ast_node != NULL) {
                 new_node = handle[0].ast_node;
-            } else {
-                Token *token = &handle[0].token;
-                switch (token->type) {
-                    case TOKEN_INT_LITERAL:
-                        new_node = create_int_literal_node(token->attribute.int_value);
-                        break;
-                    case TOKEN_DOUBLE_LITERAL:
-                        new_node = create_double_literal_node(token->attribute.double_value);
-                        break;
-                    case TOKEN_STRING_LITERAL:
-                        new_node = create_string_literal_node(token->attribute.string_value);
-                        break;
-                    case TOKEN_BOOL_LITERAL:
-                        new_node = create_boolean_literal_node(token->attribute.bool_value);
-                        break;
-                    case TOKEN_IDENTIFIER:
-                        new_node = create_identifier_node(token->attribute.string_value);
-                        break;
-                    default:
-                        break;
-                }
-                if (new_node != NULL) {
-                    free_token(&handle[0].token);
-                }
             }
         }
         // 2. reduce -E -> E
@@ -566,7 +554,7 @@ static bool reduce_handle(ExprStack *stack) {
                               .ast_node = new_node,
                               .prec_symbol_group = PREC_I};
     if (!expr_stack_push(stack, new_item)) {
-        expr_stack_free(stack);
+        free_ast(new_node);
         return false;
     }
     return true;
@@ -673,10 +661,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
                     expr_stack_free(&stack);
                     return NULL;
                 }
-                if (!expr_stack_push(&stack, item)) {
-                    expr_stack_free(&stack);
-                    return NULL;
-                }
+
                 if (current_token->type == TOKEN_RPAREN) {
                     paren_depth--;
                 }
@@ -713,13 +698,16 @@ ASTNode *parse_expression_ast(Token *current_token) {
                 return NULL;
         }
     }
-
+    // stack should have only one non-terminal and a dollar symbol at the bottom
     ExprStackItem *root_item = expr_stack_top(&stack);
-    ASTNode *root_ast =
-        (root_item && root_item->type == EXPR_STACK_NONTERM) ? root_item->ast_node : NULL;
-    if (root_ast) {
-        root_item->ast_node = NULL;
-    }
+
+    if (root_item == NULL || root_item->type != EXPR_STACK_NONTERM || stack.top->next == NULL ||
+        stack.top->next->item.prec_symbol_group != PREC_DOLLAR || stack.top->next->next != NULL) {
+        expr_stack_free(&stack);
+        return NULL;
+    };
+    ASTNode *root_ast = root_item->ast_node;
+    root_item->ast_node = NULL;  // prevent double free
     expr_stack_free(&stack);
     return root_ast;
 }
