@@ -33,7 +33,7 @@ extern const char prec_table[11][11];
 /**
  * @brief get the precedence symbol group for a given token type.
  *
- * @param type the token type.
+ * @param type the token_type.
  * @param is_unary a boolean indicating if the operator is unary.
  * @return the corresponding precedence symbol group.
  */

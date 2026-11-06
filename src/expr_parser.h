@@ -15,6 +15,6 @@
  * @return pointer to the root ast node of the parsed expression, or null on failure.
  */
 
-ASTNode *parse_expression(Token *current_token);
+ASTNode *parse_expression_ast(Token *current_token);
 
 #endif
