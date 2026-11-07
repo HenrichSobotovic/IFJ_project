@@ -336,6 +336,14 @@ bool symtable_set_func_state(SymbolData *symbol, FuncState state);
 bool symtable_init_builtins(ScopeStack *stack);
 
 /**
+ * @brief Finds symbol in the current scope only.
+ * @param stack Scope stack to search.
+ * @param key Symbol name.
+ * @return Matching symbol payload, or `NULL` when absent or input is invalid.
+ */
+SymbolData *symtable_find_current(const ScopeStack *stack, const char *key);
+
+/**
  * @brief Finds symbol using local-to-global shadowing order.
  * @param stack Scope stack to search.
  * @param key Symbol name.
