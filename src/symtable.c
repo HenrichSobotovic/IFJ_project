@@ -798,6 +798,13 @@ bool symtable_init_builtins(ScopeStack *stack) {
     return result == SYM_OK;
 }
 
+SymbolData *symtable_find_current(const ScopeStack *stack, const char *key) {
+    if (stack == NULL || stack->top == NULL || key == NULL) {
+        return NULL;
+    }
+    return symtable_find(stack->top->table, key);
+}
+
 SymbolData *symtable_find_symbol(const ScopeStack *stack, const char *key) {
     const ScopeNode *scope_node;
     SymbolData *symbol_data;
