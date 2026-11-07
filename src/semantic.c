@@ -1,5 +1,5 @@
 /**
-* @file semantic.c
+ * @file semantic.c
  *
  * @author Filip Simor (xsimorf00)
  * @date 6.11.2026
@@ -165,7 +165,7 @@ DataType semantic_binary_result_type(TokenType op, DataType left, DataType right
             bool both_numeric = semantic_is_numeric(left) && semantic_is_numeric(right);
             bool both_strings = right == STRING && left == STRING;
 
-            if ( both_numeric || both_strings) {
+            if (both_numeric || both_strings) {
                 return BOOLEAN;
             }
 
@@ -200,4 +200,247 @@ DataType semantic_binary_result_type(TokenType op, DataType left, DataType right
             print_error(ERR_INTERNAL);
             return UNKNOWN;
     }
+}
+/**
+ * @brief Checks a unary operand and determines the result type.
+ */
+DataType semantic_unary_result_type(TokenType op, DataType operand) {
+    switch (op) {
+        case TOKEN_PLUS:
+        case TOKEN_MINUS:
+            if (semantic_is_numeric(operand)) {
+                return operand;
+            }
+
+            print_error(ERR_TYPE);
+            return UNKNOWN;
+
+        case TOKEN_NOT:
+            if (operand == BOOLEAN) {
+                return BOOLEAN;
+            }
+
+            print_error(ERR_TYPE);
+            return UNKNOWN;
+
+        default:
+            print_error(ERR_INTERNAL);
+            return UNKNOWN;
+    }
+}
+
+/**
+ * @brief Analyzes an expression and returns its data type.
+ */
+DataType semantic_analyze_expression(const ASTNode *node, const ScopeStack *scopes) {
+    if (node == NULL) {
+        print_error(ERR_INTERNAL);
+        return UNKNOWN;
+    }
+
+    switch (node->type) {
+        case AST_LITERAL_INT:
+            return INT;
+
+        case AST_LITERAL_DOUBLE:
+            return DOUBLE;
+
+        case AST_LITERAL_STRING:
+            return STRING;
+
+        case AST_LITERAL_BOOLEAN:
+            return BOOLEAN;
+
+        case AST_IDENTIFIER: {
+            SymbolData *symbol = semantic_require_symbol(scopes, node->data.identifier.name);
+
+            if (symbol->symbol_type == VARIABLE) {
+                return symbol->data_type;
+            }
+
+            print_error(ERR_INTERNAL);
+            return UNKNOWN;
+        }
+
+        case AST_UNARY_OP: {
+            DataType operand = semantic_analyze_expression(node->data.unary_op.operand, scopes);
+
+            return semantic_unary_result_type(node->data.unary_op.op, operand);
+        }
+
+        case AST_BINARY_OP: {
+            DataType left = semantic_analyze_expression(node->data.binary_op.left, scopes);
+            DataType right = semantic_analyze_expression(node->data.binary_op.right, scopes);
+
+            return semantic_binary_result_type(node->data.binary_op.op, left, right);
+        }
+
+        default:
+            print_error(ERR_INTERNAL);
+            return UNKNOWN;
+    }
+}
+/**
+ * @brief Checks an assignment and returns its type compatibility.
+ */
+TypeCompatibility semantic_analyze_assignment(const ASTNode *node, const ScopeStack *scopes) {
+    if (node == NULL || node->type != AST_VAR_ASSIGN) {
+        print_error(ERR_INTERNAL);
+        return TYPE_INCOMPATIBLE;
+    }
+
+    SymbolData *target = semantic_require_assignment_target(scopes, node->data.var_assign.name);
+
+    DataType actual = semantic_analyze_expression(node->data.var_assign.expression, scopes);
+
+    return semantic_check_assignment_type(target->data_type, actual);
+}
+
+/**
+ * @brief Checks a variable definition and registers its symbol.
+ */
+TypeCompatibility semantic_analyze_var_definition(const ASTNode *node, ScopeStack *scopes) {
+    if (node == NULL || node->type != AST_VAR_DEF) {
+        print_error(ERR_INTERNAL);
+        return TYPE_INCOMPATIBLE;
+    }
+
+    semantic_check_new_local_name(scopes, node->data.var_def.name);
+
+    DataType actual = semantic_analyze_expression(node->data.var_def.expression, scopes);
+
+    if (!semantic_is_concrete_type(actual)) {
+        print_error(ERR_TYPE);
+        return TYPE_INCOMPATIBLE;
+    }
+
+    DataType declared = node->data.var_def.explicit_type;
+    DataType variable_type;
+    TypeCompatibility compatibility;
+
+    if (declared == UNKNOWN) {
+        variable_type = actual;
+        compatibility = TYPE_COMPATIBLE;
+    } else {
+        variable_type = declared;
+
+        compatibility = semantic_check_assignment_type(declared, actual);
+    }
+
+    if (!symtable_add_var(scopes, node->data.var_def.name, variable_type,
+                          node->data.var_def.is_mutable)) {
+        print_error(ERR_INTERNAL);
+        return TYPE_INCOMPATIBLE;
+    }
+
+    return compatibility;
+}
+/**
+ * @brief Analyzes statements in a new local scope.
+ */
+void semantic_analyze_block(const ASTNode *node, ScopeStack *scopes) {
+    if (node == NULL || node->type != AST_BLOCK || scopes == NULL || scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    if (!scope_push(scopes)) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    const ASTNode *statement = node->data.block.statements;
+
+    while (statement != NULL) {
+        semantic_analyze_statement(statement, scopes);
+
+        statement = statement->next;
+    }
+
+    if (!scope_pop(scopes)) {
+        print_error(ERR_INTERNAL);
+    }
+}
+/**
+ * @brief Analyzes a single statement in the current scope.
+ */
+void semantic_analyze_statement(const ASTNode *node, ScopeStack *scopes) {
+    if (node == NULL || scopes == NULL || scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    switch (node->type) {
+        case AST_VAR_DEF:
+            semantic_analyze_var_definition(node, scopes);
+            break;
+
+        case AST_VAR_ASSIGN:
+            semantic_analyze_assignment(node, scopes);
+            break;
+
+        case AST_BLOCK:
+            semantic_analyze_block(node, scopes);
+            break;
+
+        case AST_LITERAL_INT:
+        case AST_LITERAL_DOUBLE:
+        case AST_LITERAL_STRING:
+        case AST_LITERAL_BOOLEAN:
+        case AST_IDENTIFIER:
+        case AST_UNARY_OP:
+        case AST_BINARY_OP:
+            semantic_analyze_expression(node, scopes);
+            break;
+        case AST_WHILE_LOOP:
+            semantic_analyze_while(node, scopes);
+            break;
+
+        default:
+            print_error(ERR_INTERNAL);
+            return;
+    }
+}
+/**
+ * @brief Analyzes a control-flow body in its own scope (if and while).
+ */
+void semantic_analyze_body(const ASTNode *node, ScopeStack *scopes) {
+    if (node == NULL || scopes == NULL || scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    if (node->type == AST_BLOCK) {
+        semantic_analyze_block(node, scopes);
+        return;
+    }
+
+    if (!scope_push(scopes)) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    semantic_analyze_statement(node, scopes);
+
+    if (!scope_pop(scopes)) {
+        print_error(ERR_INTERNAL);
+    }
+}
+/**
+ * @brief Checks a while condition and analyzes its body.
+ */
+void semantic_analyze_while(const ASTNode *node, ScopeStack *scopes) {
+    if (node == NULL || node->type != AST_WHILE_LOOP || scopes == NULL || scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    DataType condition_type = semantic_analyze_expression(node->data.while_loop.condition, scopes);
+
+    if (condition_type != BOOLEAN) {
+        print_error(ERR_TYPE);
+        return;
+    }
+
+    semantic_analyze_body(node->data.while_loop.body, scopes);
 }

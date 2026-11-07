@@ -1,20 +1,18 @@
 /**
-* @file semantic.h
+ * @file semantic.h
  *
  * @author Filip Simor (xsimorf00)
  * @date 6.11.2026
  */
-
 
 #ifndef SEMANTIC_H
 #define SEMANTIC_H
 
 #include <stdbool.h>
 
+#include "ast.h"
 #include "symtable.h"
-
 #include "token.h"
-
 /**
  * @brief result of checking whether an actual type can be used
  * where an expected type is required.
@@ -65,4 +63,39 @@ TypeCompatibility semantic_check_assignment_type(DataType expected, DataType act
  * @return Result type of the operation.
  */
 DataType semantic_binary_result_type(TokenType op, DataType left, DataType right);
+
+/**
+ * @brief Checks a unary operand and determines the result type.
+ */
+DataType semantic_unary_result_type(TokenType op, DataType operand);
+
+/**
+ * @brief Analyzes an expression and returns its data type.
+ */
+DataType semantic_analyze_expression(const ASTNode *node, const ScopeStack *scopes);
+/**
+ * @brief Checks an assignment and returns its type compatibility.
+ */
+TypeCompatibility semantic_analyze_assignment(const ASTNode *node, const ScopeStack *scopes);
+/**
+ * @brief Checks a variable definition and registers its symbol.
+ * @return Compatibility of the initializer with the variable type.
+ */
+TypeCompatibility semantic_analyze_var_definition(const ASTNode *node, ScopeStack *scopes);
+/**
+ * @brief Analyzes statements in a new local scope.
+ */
+void semantic_analyze_block(const ASTNode *node, ScopeStack *scopes);
+/**
+ * @brief Analyzes a single statement in the current scope.
+ */
+void semantic_analyze_statement(const ASTNode *node, ScopeStack *scopes);
+/**
+ * @brief Analyzes a control-flow body in its own scope.
+ */
+void semantic_analyze_body(const ASTNode *node, ScopeStack *scopes);
+/**
+ * @brief Checks a while condition and analyzes its body.
+ */
+void semantic_analyze_while(const ASTNode *node, ScopeStack *scopes);
 #endif
