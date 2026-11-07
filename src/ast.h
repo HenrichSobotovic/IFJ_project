@@ -33,6 +33,7 @@ typedef enum {
     AST_LITERAL_DOUBLE,
     AST_LITERAL_STRING,
     AST_LITERAL_BOOLEAN,
+    AST_LITERAL_UNIT,
     AST_IDENTIFIER,
     AST_FUNC_CALL,
     AST_PARAMETER,
@@ -371,6 +372,11 @@ ASTNode *create_string_literal_node(char *value);
  * @return Newly allocated node, or NULL on allocation failure.
  */
 ASTNode *create_boolean_literal_node(bool value);
+/**
+ * @brief Creates a unit literal node.
+ * @return Newly allocated node, or NULL on allocation failure.
+ */
+ASTNode *create_unit_literal_node(void);
 
 /**
  * @brief Creates an identifier node.

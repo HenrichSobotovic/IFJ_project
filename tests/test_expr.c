@@ -19,6 +19,12 @@
 #include "../src/lexer.h"
 #include "../src/token.h"
 
+// Forward declaration of get_next_token (provided by parser or test fallback)
+Token get_next_token(void);
+__attribute__((weak)) Token get_next_token(void) {
+    return get_token();
+}
+
 // Simple test framework counters
 static int tests_run = 0;
 static int tests_passed = 0;
@@ -164,9 +170,9 @@ static void test_expr_table_precedence_rules(void) {
     TEST_ASSERT(get_prec_table_symbol(PREC_UNARY, PREC_UNARY) == '<',
                 "UNARY < UNARY (right-assoc)");
 
-    // Non-associativity of relational operators and left-associativity of equality operators
+    // Non-associativity of relational and equality operators
     TEST_ASSERT(get_prec_table_symbol(PREC_REL, PREC_REL) == 'E', "REL vs REL is ERROR");
-    TEST_ASSERT(get_prec_table_symbol(PREC_EQ, PREC_EQ) == '>', "EQ > EQ (left-assoc)");
+    TEST_ASSERT(get_prec_table_symbol(PREC_EQ, PREC_EQ) == 'E', "EQ vs EQ is ERROR");
 
     // Relational has higher precedence than Equality
     TEST_ASSERT(get_prec_table_symbol(PREC_REL, PREC_EQ) == '>', "REL > EQ (reduce REL)");
@@ -256,6 +262,11 @@ static void test_expr_stack_memory_cleanup(void) {
     ExprStackItem item_nonterm = {.type = EXPR_STACK_NONTERM, .ast_node = node};
     expr_stack_push(&stack, item_nonterm);
 
+    // Push a unit literal node
+    ASTNode *unit_node = create_unit_literal_node();
+    ExprStackItem item_unit = {.type = EXPR_STACK_NONTERM, .ast_node = unit_node};
+    expr_stack_push(&stack, item_unit);
+
     // Push a terminal with allocated token string
     Token tok;
     init_token(&tok);
@@ -318,6 +329,24 @@ static void test_parser_literals(void) {
     TEST_ASSERT(ast != NULL && ast->type == AST_IDENTIFIER, "AST node is AST_IDENTIFIER");
     TEST_ASSERT(ast != NULL && strcmp(ast->data.identifier.name, "myVariable") == 0,
                 "Name is 'myVariable'");
+    free_ast(ast);
+
+    // Unit literal: '()'
+    ast = parse_expression_from_string("()\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse unit literal '()'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_LITERAL_UNIT, "AST node is AST_LITERAL_UNIT");
+    free_ast(ast);
+
+    // Unit literal with whitespace: '(   )'
+    ast = parse_expression_from_string("(   )\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse unit literal '(   )' with whitespace");
+    TEST_ASSERT(ast != NULL && ast->type == AST_LITERAL_UNIT, "AST node is AST_LITERAL_UNIT");
+    free_ast(ast);
+
+    // Nested parenthesized unit literal: '(())'
+    ast = parse_expression_from_string("(())\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse parenthesized unit literal '(())'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_LITERAL_UNIT, "AST node is AST_LITERAL_UNIT");
     free_ast(ast);
 }
 
@@ -435,6 +464,32 @@ static void test_parser_relational_and_boolean(void) {
     TEST_ASSERT(ast != NULL && ast->data.binary_op.op == TOKEN_EQ, "Op is EQ");
     free_ast(ast);
 
+    // Unit equality: '() == ()'
+    ast = parse_expression_from_string("() == ()\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse '() == ()'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP, "Root is binary op");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.op == TOKEN_EQ, "Op is EQ");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.left != NULL &&
+                    ast->data.binary_op.left->type == AST_LITERAL_UNIT,
+                "Left operand is AST_LITERAL_UNIT");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.right != NULL &&
+                    ast->data.binary_op.right->type == AST_LITERAL_UNIT,
+                "Right operand is AST_LITERAL_UNIT");
+    free_ast(ast);
+
+    // Unit inequality: '() != ()'
+    ast = parse_expression_from_string("() != ()\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse '() != ()'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP, "Root is binary op");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.op == TOKEN_NEQ, "Op is NEQ");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.left != NULL &&
+                    ast->data.binary_op.left->type == AST_LITERAL_UNIT,
+                "Left operand is AST_LITERAL_UNIT");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.right != NULL &&
+                    ast->data.binary_op.right->type == AST_LITERAL_UNIT,
+                "Right operand is AST_LITERAL_UNIT");
+    free_ast(ast);
+
     // a + 1 >= b * 2 -> '>=' is root, left is 'a + 1', right is 'b * 2'
     ast = parse_expression_from_string("a + 1 >= b * 2\n", NULL);
     TEST_ASSERT(ast != NULL, "Parse 'a + 1 >= b * 2'");
@@ -508,12 +563,17 @@ static void test_parser_syntax_errors(void) {
     ast = parse_expression_from_string("a < b < c\n", NULL);
     TEST_ASSERT(ast == NULL, "Reject 'a < b < c' (non-associative chaining)");
 
-    // Left-associative equality chaining: 'a == b == c'
+    // Non-associative equality chaining: 'a == b == c'
     ast = parse_expression_from_string("a == b == c\n", NULL);
-    TEST_ASSERT(ast != NULL, "Accept left-associative 'a == b == c'");
-    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP && ast->data.binary_op.op == TOKEN_EQ,
-                "Root is EQ");
-    free_ast(ast);
+    TEST_ASSERT(ast == NULL, "Reject 'a == b == c' (non-associative chaining)");
+
+    // Non-associative inequality chaining: 'a != b != c'
+    ast = parse_expression_from_string("a != b != c\n", NULL);
+    TEST_ASSERT(ast == NULL, "Reject 'a != b != c' (non-associative chaining)");
+
+    // Mixed non-associative equality chaining: 'a == b != c'
+    ast = parse_expression_from_string("a == b != c\n", NULL);
+    TEST_ASSERT(ast == NULL, "Reject 'a == b != c' (non-associative chaining)");
 
     // Missing else branch in if-expression
     ast = parse_expression_from_string("if x > 0 then 1\n", NULL);
@@ -584,6 +644,15 @@ static void test_parser_function_calls(void) {
     ASTNode *list3 = list2 ? list2->next : NULL;
     TEST_ASSERT(list3 != NULL && list3->data.arg_list.arguments != NULL, "List 3 exists");
     TEST_ASSERT(list3 != NULL && list3->next == NULL, "Only 3 lists");
+    free_ast(ast);
+
+    // foo(()) - call with unit argument
+    ast = parse_expression_from_string("foo(())\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'foo(())'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_FUNC_CALL, "Root is func call");
+    ASTNode *unit_arg = ast ? ast->data.func_call.arg_lists->data.arg_list.arguments : NULL;
+    TEST_ASSERT(unit_arg != NULL && unit_arg->type == AST_LITERAL_UNIT,
+                "Argument is AST_LITERAL_UNIT");
     free_ast(ast);
 }
 
@@ -730,6 +799,18 @@ static void test_parser_if_expressions(void) {
     TEST_ASSERT(ast != NULL && ast->type == AST_FUNC_CALL, "Root is func call");
     ASTNode *arg = ast ? ast->data.func_call.arg_lists->data.arg_list.arguments : NULL;
     TEST_ASSERT(arg != NULL && arg->type == AST_IF_STATEMENT, "Arg is IF statement");
+    free_ast(ast);
+
+    // if cond then () else () - if-expression with unit literals
+    ast = parse_expression_from_string("if cond then () else ()\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse 'if cond then () else ()'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_IF_STATEMENT, "Root is IF statement");
+    TEST_ASSERT(ast != NULL && ast->data.if_statement.then_block != NULL &&
+                    ast->data.if_statement.then_block->type == AST_LITERAL_UNIT,
+                "Then branch is AST_LITERAL_UNIT");
+    TEST_ASSERT(ast != NULL && ast->data.if_statement.else_block != NULL &&
+                    ast->data.if_statement.else_block->type == AST_LITERAL_UNIT,
+                "Else branch is AST_LITERAL_UNIT");
     free_ast(ast);
 }
 
