@@ -251,6 +251,16 @@ ASTNode *create_boolean_literal_node(bool value) {
     return node;
 }
 
+ASTNode *create_unit_literal_node(void) {
+    ASTNode *node = calloc(1, sizeof(*node));
+    if (node == NULL) {
+        handle_allocation_failure();
+    }
+
+    node->type = AST_LITERAL_UNIT;
+    node->next = NULL;
+    return node;
+}
 ASTNode *create_identifier_node(char *name) {
     ASTNode *node = calloc(1, sizeof(*node));
     if (node == NULL) {
@@ -446,6 +456,7 @@ void free_ast(ASTNode *node) {
             case AST_LITERAL_INT:
             case AST_LITERAL_DOUBLE:
             case AST_LITERAL_BOOLEAN:
+            case AST_LITERAL_UNIT:
                 break;
         }
 

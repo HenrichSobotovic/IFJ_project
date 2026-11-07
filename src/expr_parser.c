@@ -523,12 +523,17 @@ static bool reduce_handle(ExprStack *stack) {
                 new_node = handle[0].ast_node;
             }
         }
-        // 2. reduce -E -> E
+        // 2. reduce -E -> E || ()
     } else if (handle_size == 2) {
         if (handle[1].type == EXPR_STACK_TERM && handle[0].type == EXPR_STACK_NONTERM &&
             is_unary_operator(handle[1].token.type) && handle[0].ast_node != NULL) {
             new_node = create_unary_op_node(handle[1].token.type, handle[0].ast_node);
             free_token(&handle[1].token);
+        } else if (handle[1].type == EXPR_STACK_TERM && handle[1].token.type == TOKEN_LPAREN &&
+                   handle[0].type == EXPR_STACK_TERM && handle[0].token.type == TOKEN_RPAREN) {
+            new_node = create_unit_literal_node();
+            free_token(&handle[1].token);
+            free_token(&handle[0].token);
         }
         // 3. reduce (E) -> E
     } else if (handle_size == 3) {
