@@ -10,6 +10,7 @@
 #define PARSER_H
 
 #include <stdbool.h>
+
 #include "ast.h"
 #include "token.h"
 
