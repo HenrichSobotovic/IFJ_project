@@ -1114,7 +1114,7 @@ Token get_token(void) {
                         quote_count--;
                     }
                     if (c == '\n') {
-                      line++;
+                        line++;
                     }
                     append_char_check(&dstr, (char)c);
                 }
