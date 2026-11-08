@@ -119,8 +119,21 @@ static ASTNode *parse_argument_lists(Token *current_token) {
                 }
 
                 if (current_token->type == TOKEN_COMMA) {
+                    int comma_line = current_token->line;
                     free_token(current_token);
                     *current_token = get_next_token();
+                    if (current_token->type == TOKEN_RPAREN) {
+                        if (current_token->line <= comma_line) {
+                            if (first_arg != NULL) {
+                                free_ast(first_arg);
+                            }
+                            if (first_list != NULL) {
+                                free_ast(first_list);
+                            }
+                            return NULL;
+                        }
+                        break;
+                    }
                 } else if (current_token->type == TOKEN_RPAREN) {
                     break;
                 } else {
