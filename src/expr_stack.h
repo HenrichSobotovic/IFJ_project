@@ -55,7 +55,7 @@ bool expr_stack_push(ExprStack *stack, ExprStackItem item);
 bool expr_stack_pop(ExprStack *stack);
 
 /**
- * @brief returns the top terminal item from the expression stack.
+ * @brief returns the top item from the expression stack.
  * @param stack pointer to the expression stack.
  * @return pointer to the top terminal item, or null if the stack is empty.
  */

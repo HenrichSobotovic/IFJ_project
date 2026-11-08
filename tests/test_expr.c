@@ -170,8 +170,10 @@ static void test_expr_table_precedence_rules(void) {
     TEST_ASSERT(get_prec_table_symbol(PREC_UNARY, PREC_UNARY) == '<',
                 "UNARY < UNARY (right-assoc)");
 
+    // Non-associativity of relational operators and left-associativity of equality operators
     // Non-associativity of relational and equality operators
     TEST_ASSERT(get_prec_table_symbol(PREC_REL, PREC_REL) == 'E', "REL vs REL is ERROR");
+    TEST_ASSERT(get_prec_table_symbol(PREC_EQ, PREC_EQ) == '>', "EQ > EQ (left-assoc)");
     TEST_ASSERT(get_prec_table_symbol(PREC_EQ, PREC_EQ) == 'E', "EQ vs EQ is ERROR");
 
     // Relational has higher precedence than Equality
@@ -563,8 +565,13 @@ static void test_parser_syntax_errors(void) {
     ast = parse_expression_from_string("a < b < c\n", NULL);
     TEST_ASSERT(ast == NULL, "Reject 'a < b < c' (non-associative chaining)");
 
+    // Left-associative equality chaining: 'a == b == c'
     // Non-associative equality chaining: 'a == b == c'
     ast = parse_expression_from_string("a == b == c\n", NULL);
+    TEST_ASSERT(ast != NULL, "Accept left-associative 'a == b == c'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP && ast->data.binary_op.op == TOKEN_EQ,
+                "Root is EQ");
+    free_ast(ast);
     TEST_ASSERT(ast == NULL, "Reject 'a == b == c' (non-associative chaining)");
 
     // Non-associative inequality chaining: 'a != b != c'
