@@ -2,7 +2,7 @@
  * @file parser.c
  * @brief Implementation of the syntax analyzer.
  *
- * @author Matej Sedliak (xsedlim00) and Henrich Sobotovic (xsobot00)
+ * @author Matej Sedliak (xsedlim00) and Henrich Sobotovic (xsoboth00)
  * @date 17.10.2026
  */
 
