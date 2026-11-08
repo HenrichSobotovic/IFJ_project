@@ -21,6 +21,7 @@
 Token current_token;
 
 TokenType previous_token_type = TOKEN_EOF;
+static TokenType last_token_type = TOKEN_EOF;
 
 static Token held_token;
 static bool has_held_token = false;
@@ -238,9 +239,8 @@ static void parser_syntax_error(void) {
  * @return the same token.
  */
 static Token remember_token(Token token) {
-    static TokenType last_type = TOKEN_EOF;
-    previous_token_type = last_type;
-    last_type = token.type;
+    previous_token_type = last_token_type;
+    last_token_type = token.type;
     return token;
 }
 
@@ -260,7 +260,10 @@ Token get_next_token(void) {
 
     if (token.type == TOKEN_EOL) {
         Token next = get_token();
-
+        while (next.type == TOKEN_EOL) {
+            free_token(&next);
+            next = get_token();
+        }
         if (next.type == TOKEN_KW_ELSE) {
             free_token(&token);
             return remember_token(next);
@@ -281,6 +284,8 @@ void parser_cleanup_tokens(void) {
         has_held_token = false;
     }
     held_token.type = TOKEN_EOF;
+    previous_token_type = TOKEN_EOF;
+    last_token_type = TOKEN_EOF;
     while (parser_strings != NULL) {
         ParserStringNode *released = parser_strings;
         parser_strings = released->next;
@@ -336,7 +341,7 @@ void parse_prolog(void) {
     }
     match(TOKEN_KW_IMPORT);
 
-    if (current_token.type == TOKEN_IDENTIFIER &&
+    if (current_token.type == TOKEN_IDENTIFIER && current_token.attribute.string_value != NULL &&
         strcmp(current_token.attribute.string_value, "ifj26") == 0) {
         match(TOKEN_IDENTIFIER);
     } else {
@@ -345,7 +350,11 @@ void parse_prolog(void) {
 
     match(TOKEN_DOT);
     match(TOKEN_MUL);
-    match(TOKEN_EOL);
+    if (current_token.type == TOKEN_EOL) {
+        match(TOKEN_EOL);
+    } else if (current_token.type != TOKEN_EOF) {
+        parser_syntax_error();
+    }
 }
 
 /**
@@ -487,7 +496,7 @@ ASTNode *parse_types_of_bracketing(void) {
 
     if (current_token.type == TOKEN_LPAREN) {
         match(TOKEN_LPAREN);
-        ASTNode *list = track_ast_node(create_param_list_node(parse_if_parameters()));
+        ASTNode *list = track_ast_node(create_param_list_node(parse_parameters_non_empty()));
         match(TOKEN_RPAREN);
         head = list;
         tail = list;
@@ -512,17 +521,15 @@ bool parse_main_annotation(void) {
  * @brief parses the optional end of line after the annotation @main.
  */
 void parse_main_types_of_lining(void) {
-    if (current_token.type == TOKEN_EOL) {
+    while (current_token.type == TOKEN_EOL) {
         match(TOKEN_EOL);
-    } else {
-        return;
     }
 }
 
 /**
  * @brief parses the parameter list if it is not empty.
  */
-ASTNode *parse_if_parameters(void) {
+ASTNode *parse_parameters_non_empty(void) {
     char *name;
     DataType type;
     ASTNode *parameter;
@@ -534,11 +541,13 @@ ASTNode *parse_if_parameters(void) {
         parameter = track_ast_node(create_parameter_node(name, type));
         release_parser_string(name);
         if (current_token.type == TOKEN_COMMA) {
+            int comma_line = current_token.line;
             match(TOKEN_COMMA);
-            if (current_token.type != TOKEN_IDENTIFIER) {
+            if (current_token.type == TOKEN_IDENTIFIER) {
+                parameter->next = parse_parameters_non_empty();
+            } else if (current_token.type != TOKEN_RPAREN || current_token.line <= comma_line) {
                 parser_syntax_error();
             }
-            parameter->next = parse_if_parameters();
         }
         return parameter;
     }
@@ -676,7 +685,7 @@ ASTNode *parse_if_statement(void) {
  * If else is followed by another if, it is parsed as an if expression too,
  * so every level must have its own else.
  */
-ASTNode *parse_if_expression(void) {
+static ASTNode *parse_if_expression(void) {
     ASTNode *condition;
     ASTNode *then_block;
     ASTNode *else_block;
@@ -807,7 +816,7 @@ ASTNode *parse_for_statement(void) {
     iterator_name = consume_identifier();
     match(TOKEN_LARROW);
     from = parse_expression_node();
-    if (current_token.type != TOKEN_IDENTIFIER ||
+    if (current_token.type != TOKEN_IDENTIFIER || current_token.attribute.string_value == NULL ||
         (strcmp(current_token.attribute.string_value, "to") != 0 &&
          strcmp(current_token.attribute.string_value, "until") != 0)) {
         parser_syntax_error();
@@ -815,7 +824,7 @@ ASTNode *parse_for_statement(void) {
     is_until = strcmp(current_token.attribute.string_value, "until") == 0;
     match(TOKEN_IDENTIFIER);
     to_or_until = parse_expression_node();
-    if (current_token.type == TOKEN_IDENTIFIER &&
+    if (current_token.type == TOKEN_IDENTIFIER && current_token.attribute.string_value != NULL &&
         strcmp(current_token.attribute.string_value, "by") == 0) {
         match(TOKEN_IDENTIFIER);
         step = parse_expression_node();
@@ -835,11 +844,6 @@ ASTNode *parse_for_statement(void) {
     return node;
 }
 
-/**
- * @brief chooses the form of the for header.
- * The end of line starts the multi-line form, where the generator and every guard
- * are on separate lines, otherwise the whole header is on one line.
- */
 /**
  * @brief parses zero or more guards of the for loop (if and an expression).
  */
@@ -935,7 +939,7 @@ ASTNode *parse_body_of_statement(void) {
 /**
  * @brief parses the end of a statement.
  * It is a semicolon with the optional end of line, or the end of line.
- * The end can be missing only after a block, so the previous token must be DEDENT.
+ * No additional separator is required after a block (DEDENT), before DEDENT, or before EOF.
  */
 void parse_end_of_statement(void) {
     if (current_token.type == TOKEN_SEMICOLON) {
@@ -945,19 +949,26 @@ void parse_end_of_statement(void) {
         }
     } else if (current_token.type == TOKEN_EOL) {
         match(TOKEN_EOL);
-    } else if (previous_token_type != TOKEN_DEDENT) {
+    } else if (current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF &&
+               previous_token_type != TOKEN_DEDENT) {
         parser_syntax_error();
     }
 }
 
 /**
- * @brief parses the optional end of line.
- * The end of line can be missing only after a block, so the previous token must be DEDENT.
+ * @brief parses the optional end of line after a single-line function body.
+ * No additional separator is required after a block (DEDENT), before DEDENT, or before EOF.
  */
 void parse_eol_or_not(void) {
-    if (current_token.type == TOKEN_EOL) {
+    if (current_token.type == TOKEN_SEMICOLON) {
+        match(TOKEN_SEMICOLON);
+        if (current_token.type == TOKEN_EOL) {
+            match(TOKEN_EOL);
+        }
+    } else if (current_token.type == TOKEN_EOL) {
         match(TOKEN_EOL);
-    } else if (previous_token_type != TOKEN_DEDENT) {
+    } else if (current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF &&
+               previous_token_type != TOKEN_DEDENT) {
         parser_syntax_error();
     }
 }

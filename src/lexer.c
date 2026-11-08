@@ -364,6 +364,7 @@ Token get_token(void) {
 
     // depth of nested parentheses, new lines inside them are ignored
     static int paren_depth = 0;
+    static int line = 1;
 
     // true if no token was read yet on the current line (spaces count as indentation)
     static bool is_start_of_line = true;
@@ -402,6 +403,7 @@ Token get_token(void) {
 
     Token token;
     init_token(&token);
+    token.line = line;
 
     // dedent tokens waiting from the previous call are returned first
     if (pending_dedents > 0) {
@@ -438,6 +440,7 @@ Token get_token(void) {
 
     while (true) {
         int c = fgetc(stdin);
+        token.line = line;
         switch (state) {
             // Initial state. Skips whitespace, handles new lines, EOF and indentation
             // (INDENT/DEDENT), and by the first character of a token it chooses the next state or
@@ -457,15 +460,20 @@ Token get_token(void) {
                         return token;
                     }
                     token.type = TOKEN_EOF;
+                    token.line = line;
                     free_string(&dstr);
                     indent_free();
                     paren_depth = 0;
                     paren_line_start = false;
+                    line = 1;
                     return token;
                 }
 
                 else if (c == '\n' || c == '\r') {
                     if (paren_depth > 0) {
+                        if (c == '\n') {
+                            line++;
+                        }
                         paren_line_start = true;
                         paren_indent = 0;
                         paren_tab = false;
@@ -473,6 +481,10 @@ Token get_token(void) {
                     }
 
                     if (is_start_of_line) {
+                        token.line = line;
+                        if (c == '\n') {
+                            line++;
+                        }
                         line_indent = 0;
                         tab_in_indent = false;
                         continue;
@@ -480,6 +492,10 @@ Token get_token(void) {
 
                     is_start_of_line = true;
                     token.type = TOKEN_EOL;
+                    token.line = line;
+                    if (c == '\n') {
+                        line++;
+                    }
                     free_string(&dstr);
                     return token;
                 }
@@ -1027,6 +1043,9 @@ Token get_token(void) {
                         }
                     }
                 } else if (c == EOF || c == '\n' || c == '\r') {
+                    if (c == '\n') {
+                        line++;
+                    }
                     lexical_error(&dstr);
                 } else {
                     append_char_check(&dstr, (char)c);
@@ -1093,6 +1112,9 @@ Token get_token(void) {
                     while (quote_count > 0) {
                         append_char_check(&dstr, '"');
                         quote_count--;
+                    }
+                    if (c == '\n') {
+                      line++;
                     }
                     append_char_check(&dstr, (char)c);
                 }
@@ -1238,6 +1260,9 @@ Token get_token(void) {
                 } else if (c == '/') {
                     state = STATE_BLOCK_COMMENT_NEST;
                 } else if (c == '\n' || c == '\r') {
+                    if (c == '\n') {
+                        line++;
+                    }
                     comment_has_newline = true;
                 } else if (c == EOF) {
                     lexical_error(&dstr);
@@ -1255,6 +1280,9 @@ Token get_token(void) {
                     lexical_error(&dstr);
                 } else {
                     if (c == '\n' || c == '\r') {
+                        if (c == '\n') {
+                            line++;
+                        }
                         comment_has_newline = true;
                     }
                     state = STATE_BLOCK_COMMENT;
@@ -1298,6 +1326,9 @@ Token get_token(void) {
                     lexical_error(&dstr);
                 } else {
                     if (c == '\n' || c == '\r') {
+                        if (c == '\n') {
+                            line++;
+                        }
                         comment_has_newline = true;
                     }
                     state = STATE_BLOCK_COMMENT;

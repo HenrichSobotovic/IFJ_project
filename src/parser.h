@@ -9,6 +9,7 @@
 #ifndef PARSER_H
 #define PARSER_H
 
+#include <stdbool.h>
 #include "ast.h"
 #include "token.h"
 
@@ -27,13 +28,12 @@ ASTNode *parse_types_of_bracketing(void);
 bool parse_main_annotation(void);
 void parse_main_types_of_lining(void);
 DataType parse_type(void);
-ASTNode *parse_if_parameters(void);
+ASTNode *parse_parameters_non_empty(void);
 ASTNode *parse_body_of_extension(ASTNode *receiver);
 ASTNode *parse_extension_methods(ASTNode *receiver);
 ASTNode *parse_statement_list(void);
 ASTNode *parse_statement(void);
 ASTNode *parse_if_statement(void);
-ASTNode *parse_if_expression(void);
 ASTNode *parse_else_or_not(void);
 ASTNode *parse_while_statement(void);
 ASTNode *parse_val_statement(void);
