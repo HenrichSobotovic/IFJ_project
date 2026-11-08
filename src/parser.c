@@ -132,6 +132,8 @@ static bool ast_contains_node(const ASTNode *root, const ASTNode *target) {
             return ast_contains_node(root->data.arg_list.arguments, target);
         case AST_INTERPOLATED_STRING:
             return ast_contains_node(root->data.interpolated_string.parts, target);
+        case AST_LITERAL_UNIT:
+            return false;
         default:
             return false;
     }
