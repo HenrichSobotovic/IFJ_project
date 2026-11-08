@@ -72,30 +72,38 @@ DataType semantic_unary_result_type(TokenType op, DataType operand);
 /**
  * @brief Analyzes an expression and returns its data type.
  */
-DataType semantic_analyze_expression(const ASTNode *node, const ScopeStack *scopes);
+DataType semantic_analyze_expression(const ASTNode *node, ScopeStack *scopes);
 /**
  * @brief Checks an assignment and returns its type compatibility.
  */
-TypeCompatibility semantic_analyze_assignment(const ASTNode *node, const ScopeStack *scopes);
+TypeCompatibility semantic_analyze_assignment(const ASTNode *node, ScopeStack *scopes);
 /**
  * @brief Checks a variable definition and registers its symbol.
  * @return Compatibility of the initializer with the variable type.
  */
 TypeCompatibility semantic_analyze_var_definition(const ASTNode *node, ScopeStack *scopes);
 /**
- * @brief Analyzes statements in a new local scope.
+ * @brief Analyzes a block and returns its last statement type.
  */
-void semantic_analyze_block(const ASTNode *node, ScopeStack *scopes);
+DataType semantic_analyze_block(const ASTNode *node, ScopeStack *scopes, bool value_required);
 /**
- * @brief Analyzes a single statement in the current scope.
+ * @brief Analyzes a statement and returns its result type.
  */
-void semantic_analyze_statement(const ASTNode *node, ScopeStack *scopes);
+DataType semantic_analyze_statement(const ASTNode *node, ScopeStack *scopes, bool value_required);
 /**
- * @brief Analyzes a control-flow body in its own scope.
+ * @brief Analyzes a body in its own scope and returns its type.
  */
-void semantic_analyze_body(const ASTNode *node, ScopeStack *scopes);
+DataType semantic_analyze_body(const ASTNode *node, ScopeStack *scopes, bool value_required);
 /**
  * @brief Checks a while condition and analyzes its body.
  */
 void semantic_analyze_while(const ASTNode *node, ScopeStack *scopes);
+/**
+ * @brief Checks an if and determines its type when a value is required.
+ */
+DataType semantic_analyze_if(const ASTNode *node, ScopeStack *scopes, bool value_required);
+/**
+ * @brief Checks a for range, iterator, guards and body.
+ */
+void semantic_analyze_for(const ASTNode *node, ScopeStack *scopes);
 #endif
