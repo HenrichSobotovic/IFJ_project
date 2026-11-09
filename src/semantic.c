@@ -12,6 +12,65 @@
 #include <string.h>
 
 #include "error.h"
+
+/**
+ * @brief Describes the value and normal completion of an analyzed node.
+ */
+typedef struct {
+    DataType type;
+    bool can_complete;
+} SemanticFlow;
+
+static SemanticFlow semantic_member_flow(const ASTNode *node, SemanticContext *context);
+static SemanticFlow semantic_expression_flow(const ASTNode *node, SemanticContext *context);
+static SemanticFlow semantic_statement_flow(const ASTNode *node, SemanticContext *context,
+                                            bool value_required);
+static SemanticFlow semantic_block_flow(const ASTNode *node, SemanticContext *context,
+                                        bool value_required);
+static SemanticFlow semantic_body_flow(const ASTNode *node, SemanticContext *context,
+                                       bool value_required);
+static SemanticFlow semantic_if_flow(const ASTNode *node, SemanticContext *context,
+                                     bool value_required, bool require_else);
+static SemanticFlow semantic_while_flow(const ASTNode *node, SemanticContext *context);
+static SemanticFlow semantic_for_flow(const ASTNode *node, SemanticContext *context);
+static SemanticFlow semantic_interpolation_flow(const ASTNode *node, SemanticContext *context);
+static TypeCompatibility semantic_assignment_flow(const ASTNode *node, SemanticContext *context,
+                                                  bool *can_complete);
+static TypeCompatibility semantic_definition_flow(const ASTNode *node, SemanticContext *context,
+                                                  bool *can_complete);
+
+/**
+ * @brief One outgoing call to a user-defined function.
+ */
+typedef struct SemanticCallEdge {
+    size_t target;
+    struct SemanticCallEdge *next;
+} SemanticCallEdge;
+
+/**
+ * @brief A function definition and its outgoing calls.
+ */
+typedef struct {
+    SymbolData *symbol;
+    const ASTNode *definition;
+    SemanticCallEdge *calls;
+} SemanticCallNode;
+
+/**
+ * @brief Shared call graph collected during function body analysis.
+ */
+struct SemanticCallGraph {
+    SemanticCallNode *nodes;
+    size_t count;
+};
+
+static bool semantic_check_arguments(const ASTNode *arg_lists, const FunctionData *function,
+                                     SemanticContext *context);
+
+static SymbolData *semantic_require_function(const ScopeStack *scopes, const char *name);
+
+static DataType semantic_resolve_function(SymbolData *symbol, const char *name,
+                                          SemanticContext *context);
 /**
  * @brief distinguishes actual language value types from internal
  * markers such as UNKNOWN and ANY.
@@ -233,359 +292,96 @@ DataType semantic_unary_result_type(TokenType op, DataType operand) {
 /**
  * @brief Analyzes an expression and returns its data type.
  */
-DataType semantic_analyze_expression(const ASTNode *node, ScopeStack *scopes) {
-    if (node == NULL) {
-        print_error(ERR_INTERNAL);
-        return UNKNOWN;
-    }
-
-    switch (node->type) {
-        case AST_LITERAL_INT:
-            return INT;
-
-        case AST_LITERAL_DOUBLE:
-            return DOUBLE;
-
-        case AST_LITERAL_STRING:
-            return STRING;
-
-        case AST_LITERAL_BOOLEAN:
-            return BOOLEAN;
-
-        case AST_IDENTIFIER: {
-            SymbolData *symbol = semantic_require_symbol(scopes, node->data.identifier.name);
-
-            if (symbol->symbol_type == VARIABLE) {
-                return symbol->data_type;
-            }
-
-            print_error(ERR_INTERNAL);
-            return UNKNOWN;
-        }
-
-        case AST_UNARY_OP: {
-            DataType operand = semantic_analyze_expression(node->data.unary_op.operand, scopes);
-
-            return semantic_unary_result_type(node->data.unary_op.op, operand);
-        }
-
-        case AST_BINARY_OP: {
-            DataType left = semantic_analyze_expression(node->data.binary_op.left, scopes);
-            DataType right = semantic_analyze_expression(node->data.binary_op.right, scopes);
-
-            return semantic_binary_result_type(node->data.binary_op.op, left, right);
-        }
-
-        case AST_IF_STATEMENT:
-            return semantic_analyze_if(node, scopes, true);
-
-        default:
-            print_error(ERR_INTERNAL);
-            return UNKNOWN;
-    }
+DataType semantic_analyze_expression(const ASTNode *node, SemanticContext *context) {
+    return semantic_expression_flow(node, context).type;
 }
 /**
  * @brief Checks an assignment and returns its type compatibility.
  */
-TypeCompatibility semantic_analyze_assignment(const ASTNode *node, ScopeStack *scopes) {
-    if (node == NULL || node->type != AST_VAR_ASSIGN) {
-        print_error(ERR_INTERNAL);
-        return TYPE_INCOMPATIBLE;
-    }
-
-    SymbolData *target = semantic_require_assignment_target(scopes, node->data.var_assign.name);
-
-    DataType actual = semantic_analyze_expression(node->data.var_assign.expression, scopes);
-
-    return semantic_check_assignment_type(target->data_type, actual);
+TypeCompatibility semantic_analyze_assignment(const ASTNode *node, SemanticContext *context) {
+    bool can_complete;
+    return semantic_assignment_flow(node, context, &can_complete);
 }
 
 /**
  * @brief Checks a variable definition and registers its symbol.
  */
-TypeCompatibility semantic_analyze_var_definition(const ASTNode *node, ScopeStack *scopes) {
-    if (node == NULL || node->type != AST_VAR_DEF) {
-        print_error(ERR_INTERNAL);
-        return TYPE_INCOMPATIBLE;
-    }
-
-    semantic_check_new_local_name(scopes, node->data.var_def.name);
-
-    DataType actual = semantic_analyze_expression(node->data.var_def.expression, scopes);
-
-    if (!semantic_is_concrete_type(actual)) {
-        print_error(ERR_TYPE);
-        return TYPE_INCOMPATIBLE;
-    }
-
-    DataType declared = node->data.var_def.explicit_type;
-    DataType variable_type;
-    TypeCompatibility compatibility;
-
-    if (declared == UNKNOWN) {
-        variable_type = actual;
-        compatibility = TYPE_COMPATIBLE;
-    } else {
-        variable_type = declared;
-
-        compatibility = semantic_check_assignment_type(declared, actual);
-    }
-
-    SymResult result = symtable_add_var(scopes, node->data.var_def.name, variable_type,
-                                        node->data.var_def.is_mutable);
-    if (result == SYM_DUPLICATE) {
-        print_error(ERR_REDEFINITION);
-        return TYPE_INCOMPATIBLE;
-    }
-    if (result != SYM_OK) {
-        print_error(ERR_INTERNAL);
-        return TYPE_INCOMPATIBLE;
-    }
-
-    return compatibility;
+TypeCompatibility semantic_analyze_var_definition(const ASTNode *node, SemanticContext *context) {
+    bool can_complete;
+    return semantic_definition_flow(node, context, &can_complete);
 }
 /**
  * @brief Analyzes a block and returns its last statement type.
  */
-DataType semantic_analyze_block(const ASTNode *node, ScopeStack *scopes, bool value_required) {
-    if (node == NULL || node->type != AST_BLOCK || scopes == NULL || scopes->top == NULL) {
-        print_error(ERR_INTERNAL);
-        return UNKNOWN;
-    }
-
-    if (!scope_push(scopes)) {
-        print_error(ERR_INTERNAL);
-        return UNKNOWN;
-    }
-
-    DataType result = UNIT;
-    const ASTNode *statement = node->data.block.statements;
-
-    while (statement != NULL) {
-        bool statement_value_required = value_required && statement->next == NULL;
-        result = semantic_analyze_statement(statement, scopes, statement_value_required);
-
-        statement = statement->next;
-    }
-
-    if (!scope_pop(scopes)) {
-        print_error(ERR_INTERNAL);
-        return UNKNOWN;
-    }
-
-    return result;
+DataType semantic_analyze_block(const ASTNode *node, SemanticContext *context,
+                                bool value_required) {
+    return semantic_block_flow(node, context, value_required).type;
 }
 /**
  * @brief Analyzes a statement and returns its result type.
  */
-DataType semantic_analyze_statement(const ASTNode *node, ScopeStack *scopes, bool value_required) {
-    if (node == NULL || scopes == NULL || scopes->top == NULL) {
-        print_error(ERR_INTERNAL);
-        return UNKNOWN;
-    }
-
-    switch (node->type) {
-        case AST_VAR_DEF:
-            semantic_analyze_var_definition(node, scopes);
-            return UNIT;
-
-        case AST_VAR_ASSIGN:
-            semantic_analyze_assignment(node, scopes);
-            return UNIT;
-
-        case AST_BLOCK:
-            return semantic_analyze_block(node, scopes, value_required);
-
-        case AST_LITERAL_INT:
-        case AST_LITERAL_DOUBLE:
-        case AST_LITERAL_STRING:
-        case AST_LITERAL_BOOLEAN:
-        case AST_IDENTIFIER:
-        case AST_UNARY_OP:
-        case AST_BINARY_OP:
-            return semantic_analyze_expression(node, scopes);
-
-        case AST_WHILE_LOOP:
-            semantic_analyze_while(node, scopes);
-            return UNIT;
-
-        case AST_IF_STATEMENT:
-            return semantic_analyze_if(node, scopes, value_required);
-
-        case AST_FOR_LOOP:
-            semantic_analyze_for(node, scopes);
-            return UNIT;
-
-        default:
-            print_error(ERR_INTERNAL);
-            return UNKNOWN;
-    }
+DataType semantic_analyze_statement(const ASTNode *node, SemanticContext *context,
+                                    bool value_required) {
+    return semantic_statement_flow(node, context, value_required).type;
 }
 /**
  * @brief Analyzes a body in its own scope and returns its type.
  */
-DataType semantic_analyze_body(const ASTNode *node, ScopeStack *scopes, bool value_required) {
-    if (node == NULL || scopes == NULL || scopes->top == NULL) {
-        print_error(ERR_INTERNAL);
-        return UNKNOWN;
-    }
-
-    if (node->type == AST_BLOCK) {
-        return semantic_analyze_block(node, scopes, value_required);
-    }
-
-    if (!scope_push(scopes)) {
-        print_error(ERR_INTERNAL);
-        return UNKNOWN;
-    }
-
-    DataType result = semantic_analyze_statement(node, scopes, value_required);
-
-    if (!scope_pop(scopes)) {
-        print_error(ERR_INTERNAL);
-        return UNKNOWN;
-    }
-
-    return result;
+DataType semantic_analyze_body(const ASTNode *node, SemanticContext *context, bool value_required) {
+    return semantic_body_flow(node, context, value_required).type;
 }
 /**
  * @brief Checks a while condition and analyzes its body.
  */
-void semantic_analyze_while(const ASTNode *node, ScopeStack *scopes) {
-    if (node == NULL || node->type != AST_WHILE_LOOP || scopes == NULL || scopes->top == NULL) {
-        print_error(ERR_INTERNAL);
-        return;
-    }
-
-    DataType condition_type = semantic_analyze_expression(node->data.while_loop.condition, scopes);
-
-    if (condition_type != BOOLEAN) {
-        print_error(ERR_TYPE);
-        return;
-    }
-
-    semantic_analyze_body(node->data.while_loop.body, scopes, false);
+void semantic_analyze_while(const ASTNode *node, SemanticContext *context) {
+    (void)semantic_while_flow(node, context);
 }
 /**
  * @brief Checks an if and determines its type when a value is required.
  */
-DataType semantic_analyze_if(const ASTNode *node, ScopeStack *scopes, bool value_required) {
-    if (node == NULL || node->type != AST_IF_STATEMENT || scopes == NULL || scopes->top == NULL) {
-        print_error(ERR_INTERNAL);
-        return UNKNOWN;
-    }
-
-    DataType condition_type =
-        semantic_analyze_expression(node->data.if_statement.condition, scopes);
-
-    if (condition_type != BOOLEAN) {
-        print_error(ERR_TYPE);
-        return UNKNOWN;
-    }
-
-    if (value_required && node->data.if_statement.else_block == NULL) {
-        print_error(ERR_SYNTAX);
-        return UNKNOWN;
-    }
-
-    DataType then_type =
-        semantic_analyze_body(node->data.if_statement.then_block, scopes, value_required);
-
-    DataType else_type = UNIT;
-
-    if (node->data.if_statement.else_block != NULL) {
-        else_type =
-            semantic_analyze_body(node->data.if_statement.else_block, scopes, value_required);
-    }
-
-    if (!value_required) {
-        return UNIT;
-    }
-
-    DataType result = UNKNOWN;
-
-    if (!semantic_common_type(then_type, else_type, &result)) {
-        print_error(ERR_TYPE);
-        return UNKNOWN;
-    }
-
-    return result;
+DataType semantic_analyze_if(const ASTNode *node, SemanticContext *context, bool value_required) {
+    return semantic_if_flow(node, context, value_required, value_required).type;
 }
 /**
  * @brief Checks the types of range bounds and an optional step.
  */
-static void semantic_check_for_range(const ASTNode *node, ScopeStack *scopes) {
-    if (node == NULL || node->type != AST_FOR_LOOP || scopes == NULL || scopes->top == NULL) {
-        print_error(ERR_INTERNAL);
-        return;
-    }
+static bool semantic_check_for_range(const ASTNode *node, SemanticContext *context) {
+    SemanticFlow from = semantic_expression_flow(node->data.for_loop.from, context);
+    SemanticFlow end = semantic_expression_flow(node->data.for_loop.to_or_until, context);
 
-    DataType from_type = semantic_analyze_expression(node->data.for_loop.from, scopes);
-
-    DataType end_type = semantic_analyze_expression(node->data.for_loop.to_or_until, scopes);
-
-    if (from_type != INT || end_type != INT) {
+    if ((from.can_complete && from.type != INT) || (end.can_complete && end.type != INT)) {
         print_error(ERR_TYPE);
-        return;
+        return false;
     }
 
-    if (node->data.for_loop.step != NULL) {
-        DataType step_type = semantic_analyze_expression(node->data.for_loop.step, scopes);
+    bool can_complete = from.can_complete && end.can_complete;
+    const ASTNode *step = node->data.for_loop.step;
 
-        if (step_type != INT) {
+    if (step != NULL) {
+        SemanticFlow step_flow = semantic_expression_flow(step, context);
+        if (step_flow.can_complete && step_flow.type != INT) {
             print_error(ERR_TYPE);
-            return;
+            return false;
         }
-
-        const ASTNode *step = node->data.for_loop.step;
+        can_complete = can_complete && step_flow.can_complete;
 
         while (step->type == AST_UNARY_OP &&
                (step->data.unary_op.op == TOKEN_PLUS || step->data.unary_op.op == TOKEN_MINUS)) {
             step = step->data.unary_op.operand;
         }
-
         if (step->type == AST_LITERAL_INT && step->data.int_val == 0) {
             print_error(ERR_SEMANTIC);
-            return;
+            return false;
         }
     }
+
+    return can_complete;
 }
 /**
  * @brief Checks a for range, iterator, guards and body.
  */
-void semantic_analyze_for(const ASTNode *node, ScopeStack *scopes) {
-    semantic_check_for_range(node, scopes);
-
-    if (!scope_push(scopes)) {
-        print_error(ERR_INTERNAL);
-        return;
-    }
-
-    SymResult result = symtable_add_var(scopes, node->data.for_loop.iterator_name, INT, false);
-
-    if (result != SYM_OK) {
-        print_error(ERR_INTERNAL);
-        return;
-    }
-
-    const ASTNode *guard = node->data.for_loop.guards;
-
-    while (guard != NULL) {
-        DataType guard_type = semantic_analyze_expression(guard, scopes);
-
-        if (guard_type != BOOLEAN) {
-            print_error(ERR_TYPE);
-            return;
-        }
-
-        guard = guard->next;
-    }
-
-    semantic_analyze_body(node->data.for_loop.body, scopes, false);
-
-    if (!scope_pop(scopes)) {
-        print_error(ERR_INTERNAL);
-    }
+void semantic_analyze_for(const ASTNode *node, SemanticContext *context) {
+    (void)semantic_for_flow(node, context);
 }
 /**
  * @brief Counts parameter lists and their parameters.
@@ -789,6 +585,18 @@ void semantic_register_function(const ASTNode *node, ScopeStack *scopes) {
         print_error(ERR_INTERNAL);
         return;
     }
+    SymbolData *symbol;
+
+    if (receiver == NULL) {
+        symbol = symtable_find_symbol(scopes, function->name);
+    } else {
+        symbol = symtable_find_ext_method(scopes, receiver->data.parameter.type, function->name);
+    }
+
+    if (symbol == NULL || !symtable_set_func_state(symbol, FUNC_STATE_UNRESOLVED)) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
 }
 /**
  * @brief Registers all top-level function signatures before body analysis.
@@ -808,4 +616,1130 @@ void semantic_register_functions(const ASTNode *node, ScopeStack *scopes) {
 
         declaration = declaration->next;
     }
+}
+/**
+ * @brief Checks argument lists against a registered function signature.
+ */
+static bool semantic_check_arguments(const ASTNode *arg_lists, const FunctionData *function,
+                                     SemanticContext *context) {
+    if (context == NULL || context->scopes == NULL) {
+        print_error(ERR_INTERNAL);
+        return false;
+    }
+
+    ScopeStack *scopes = context->scopes;
+
+    if (function == NULL || scopes == NULL || scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return false;
+    }
+
+    if ((function->list_count > 0 && function->list_sizes == NULL) ||
+        (function->parameter_count > 0 && function->parameter_types == NULL)) {
+        print_error(ERR_INTERNAL);
+        return false;
+    }
+
+    bool can_complete = true;
+    size_t list_index = 0;
+    size_t parameter_index = 0;
+    const ASTNode *list = arg_lists;
+
+    while (list != NULL) {
+        if (list->type != AST_ARG_LIST) {
+            print_error(ERR_INTERNAL);
+            return false;
+        }
+
+        if (list_index >= function->list_count) {
+            print_error(ERR_FUNCTION_CALL);
+            return false;
+        }
+
+        size_t argument_count = 0;
+        const ASTNode *argument = list->data.arg_list.arguments;
+
+        while (argument != NULL) {
+            if (argument_count >= function->list_sizes[list_index]) {
+                print_error(ERR_FUNCTION_CALL);
+                return false;
+            }
+
+            if (parameter_index >= function->parameter_count) {
+                print_error(ERR_INTERNAL);
+                return false;
+            }
+
+            SemanticFlow actual = semantic_expression_flow(argument, context);
+            can_complete = can_complete && actual.can_complete;
+            DataType expected = function->parameter_types[parameter_index];
+
+            bool compatible;
+
+            if (!actual.can_complete) {
+                compatible = true;
+            } else if (expected == ANY) {
+                compatible = semantic_is_concrete_type(actual.type);
+            } else {
+                compatible = semantic_compatibility(expected, actual.type) != TYPE_INCOMPATIBLE;
+            }
+
+            if (!compatible) {
+                print_error(ERR_FUNCTION_CALL);
+                return false;
+            }
+
+            argument_count++;
+            parameter_index++;
+            argument = argument->next;
+        }
+
+        if (argument_count != function->list_sizes[list_index]) {
+            print_error(ERR_FUNCTION_CALL);
+            return false;
+        }
+
+        list_index++;
+        list = list->next;
+    }
+
+    if (list_index != function->list_count) {
+        print_error(ERR_FUNCTION_CALL);
+        return false;
+    }
+
+    if (parameter_index != function->parameter_count) {
+        print_error(ERR_INTERNAL);
+        return false;
+    }
+    return can_complete;
+}
+/**
+ * @brief Finds a visible function and rejects non-callable symbols.
+ */
+static SymbolData *semantic_require_function(const ScopeStack *scopes, const char *name) {
+    SymbolData *symbol = semantic_require_symbol(scopes, name);
+
+    if (symbol->symbol_type != FUNCTION) {
+        print_error(ERR_FUNCTION_CALL);
+        return NULL;
+    }
+
+    return symbol;
+}
+/**
+ * @brief Finds the AST definition matching a registered function.
+ */
+static const ASTNode *semantic_find_function_definition(const SemanticContext *context,
+                                                        const char *name,
+                                                        const FunctionData *function) {
+    if (context == NULL || context->program == NULL || context->program->type != AST_PROGRAM ||
+        name == NULL || function == NULL) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+
+    const ASTNode *declaration = context->program->data.program.declarations;
+
+    while (declaration != NULL) {
+        if (declaration->type != AST_FUNCTION_DEF) {
+            declaration = declaration->next;
+            continue;
+        }
+
+        const ASTFunctionDef *definition = &declaration->data.function_def;
+
+        if (definition->name == NULL) {
+            print_error(ERR_INTERNAL);
+            return NULL;
+        }
+
+        if (strcmp(definition->name, name) != 0) {
+            declaration = declaration->next;
+            continue;
+        }
+
+        const ASTNode *receiver = definition->extension_receiver;
+
+        if (!function->is_extension) {
+            if (receiver == NULL) {
+                return declaration;
+            }
+        } else if (receiver != NULL) {
+            if (receiver->type != AST_PARAMETER) {
+                print_error(ERR_INTERNAL);
+                return NULL;
+            }
+
+            if (receiver->data.parameter.type == function->receiver_type) {
+                return declaration;
+            }
+        }
+
+        declaration = declaration->next;
+    }
+
+    return NULL;
+}
+/**
+ * @brief Registers an immutable parameter in the current scope.
+ */
+static void semantic_bind_parameter(const ASTNode *parameter, ScopeStack *scopes) {
+    if (parameter == NULL || parameter->type != AST_PARAMETER ||
+        parameter->data.parameter.name == NULL || scopes == NULL || scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    if (!semantic_is_concrete_type(parameter->data.parameter.type)) {
+        print_error(ERR_TYPE);
+        return;
+    }
+
+    SymResult result = symtable_add_var(scopes, parameter->data.parameter.name,
+                                        parameter->data.parameter.type, false);
+
+    if (result == SYM_DUPLICATE) {
+        print_error(ERR_REDEFINITION);
+        return;
+    }
+
+    if (result != SYM_OK) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+}
+/**
+ * @brief Analyzes a function body with its own parameters and local scopes.
+ */
+static SemanticFlow semantic_analyze_function_body(const ASTNode *node, SemanticContext *context) {
+    if (node == NULL || node->type != AST_FUNCTION_DEF || context == NULL ||
+        context->scopes == NULL || context->scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    const ASTFunctionDef *function = &node->data.function_def;
+
+    if (function->body == NULL) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    ScopeStack function_scopes = {0};
+
+    if (!scope_global_view(context->scopes, &function_scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    if (!scope_push(&function_scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    SemanticContext function_context = *context;
+    function_context.scopes = &function_scopes;
+
+    if (function->extension_receiver != NULL) {
+        semantic_bind_parameter(function->extension_receiver, &function_scopes);
+    }
+
+    const ASTNode *list = function->param_lists;
+
+    while (list != NULL) {
+        if (list->type != AST_PARAM_LIST) {
+            print_error(ERR_INTERNAL);
+            return (SemanticFlow){UNKNOWN, false};
+        }
+
+        const ASTNode *parameter = list->data.param_list.parameters;
+
+        while (parameter != NULL) {
+            semantic_bind_parameter(parameter, &function_scopes);
+            parameter = parameter->next;
+        }
+
+        list = list->next;
+    }
+
+    bool value_required = !function->return_type_declared || function->return_type != UNIT;
+
+    SemanticFlow result = semantic_body_flow(function->body, &function_context, value_required);
+
+    if (!scope_pop(&function_scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    function_scopes.top = NULL;
+
+    return result;
+}
+/**
+ * @brief Checks that every function in a recursion cycle has a declared type.
+ */
+static void semantic_check_recursion_cycle(const SemanticContext *context,
+                                           const SymbolData *target) {
+    if (context == NULL || target == NULL || target->symbol_type != FUNCTION) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    const SemanticFunctionFrame *frame = context->active_function;
+
+    while (frame != NULL) {
+        const SymbolData *symbol = frame->symbol;
+
+        if (symbol == NULL || symbol->symbol_type != FUNCTION) {
+            print_error(ERR_INTERNAL);
+            return;
+        }
+
+        if (!symbol->details.function.return_type_declared) {
+            print_error(ERR_TYPE);
+            return;
+        }
+
+        if (symbol == target) {
+            return;
+        }
+
+        frame = frame->previous;
+    }
+
+    print_error(ERR_INTERNAL);
+}
+
+/**
+ * @brief Checks the body result and stores the function return type.
+ */
+static DataType semantic_finish_function_type(SymbolData *symbol, SemanticFlow body) {
+    if (symbol == NULL || symbol->symbol_type != FUNCTION) {
+        print_error(ERR_INTERNAL);
+        return UNKNOWN;
+    }
+
+    if (body.can_complete && !semantic_is_concrete_type(body.type)) {
+        print_error(ERR_TYPE);
+        return UNKNOWN;
+    }
+
+    const FunctionData *function = &symbol->details.function;
+    DataType result;
+
+    if (function->return_type_declared) {
+        result = function->return_type;
+        if (!semantic_is_concrete_type(result)) {
+            print_error(ERR_INTERNAL);
+            return UNKNOWN;
+        }
+        if (result != UNIT && body.can_complete) {
+            semantic_check_assignment_type(result, body.type);
+        }
+    } else {
+        if (!body.can_complete) {
+            print_error(ERR_TYPE);
+            return UNKNOWN;
+        }
+        result = body.type;
+    }
+
+    if (!symtable_set_return_type(symbol, result)) {
+        print_error(ERR_INTERNAL);
+        return UNKNOWN;
+    }
+
+    return result;
+}
+
+/**
+ * @brief Records a call from the current function, including resolved targets.
+ */
+static void semantic_record_call(SemanticContext *context, SymbolData *target) {
+    SemanticCallGraph *graph = context->call_graph;
+    if (graph == NULL || context->active_function == NULL) {
+        return;
+    }
+
+    size_t source_index = graph->count;
+    size_t target_index = graph->count;
+
+    for (size_t i = 0; i < graph->count; i++) {
+        if (graph->nodes[i].symbol == context->active_function->symbol) {
+            source_index = i;
+        }
+        if (graph->nodes[i].symbol == target) {
+            target_index = i;
+        }
+    }
+
+    if (source_index == graph->count) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    /* Builtins cannot participate in user-function recursion. */
+    if (target_index == graph->count) {
+        return;
+    }
+
+    SemanticCallNode *source = &graph->nodes[source_index];
+    for (SemanticCallEdge *edge = source->calls; edge != NULL; edge = edge->next) {
+        if (edge->target == target_index) {
+            return;
+        }
+    }
+
+    SemanticCallEdge *edge = malloc(sizeof(*edge));
+    if (edge == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    edge->target = target_index;
+    edge->next = source->calls;
+    source->calls = edge;
+}
+
+/**
+ * @brief Checks that functions without declared types cannot reach themselves.
+ */
+static bool semantic_call_graph_is_valid(const SemanticCallGraph *graph) {
+    if (graph->count == 0) {
+        return true;
+    }
+
+    bool *visited = calloc(graph->count, sizeof(*visited));
+    size_t *pending = calloc(graph->count, sizeof(*pending));
+    if (visited == NULL || pending == NULL) {
+        free(visited);
+        free(pending);
+        print_error(ERR_INTERNAL);
+        return false;
+    }
+
+    for (size_t start = 0; start < graph->count; start++) {
+        if (graph->nodes[start].symbol->details.function.return_type_declared) {
+            continue;
+        }
+
+        memset(visited, 0, graph->count * sizeof(*visited));
+        size_t pending_count = 0;
+        pending[pending_count++] = start;
+        visited[start] = true;
+
+        while (pending_count > 0) {
+            size_t current = pending[--pending_count];
+            const SemanticCallEdge *edge = graph->nodes[current].calls;
+
+            while (edge != NULL) {
+                if (edge->target == start) {
+                    free(visited);
+                    free(pending);
+                    return false;
+                }
+
+                if (!visited[edge->target]) {
+                    visited[edge->target] = true;
+                    pending[pending_count++] = edge->target;
+                }
+
+                edge = edge->next;
+            }
+        }
+    }
+
+    free(visited);
+    free(pending);
+    return true;
+}
+
+/**
+ * @brief Releases graph storage while preserving symbols and AST nodes.
+ */
+static void semantic_free_call_graph(SemanticCallGraph *graph) {
+    for (size_t i = 0; i < graph->count; i++) {
+        SemanticCallEdge *edge = graph->nodes[i].calls;
+        while (edge != NULL) {
+            SemanticCallEdge *next = edge->next;
+            free(edge);
+            edge = next;
+        }
+    }
+
+    free(graph->nodes);
+    graph->nodes = NULL;
+    graph->count = 0;
+}
+
+/**
+ * @brief Analyzes a function when needed and returns its resolved type.
+ */
+static DataType semantic_resolve_function(SymbolData *symbol, const char *name,
+                                          SemanticContext *context) {
+    if (symbol == NULL || symbol->symbol_type != FUNCTION || name == NULL || context == NULL ||
+        context->scopes == NULL || context->scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return UNKNOWN;
+    }
+
+    semantic_record_call(context, symbol);
+
+    FunctionData *function = &symbol->details.function;
+
+    switch (function->state) {
+        case FUNC_STATE_RESOLVED:
+            if (!semantic_is_concrete_type(function->return_type)) {
+                print_error(ERR_INTERNAL);
+                return UNKNOWN;
+            }
+            return function->return_type;
+
+        case FUNC_STATE_RESOLVING:
+            semantic_check_recursion_cycle(context, symbol);
+            if (!semantic_is_concrete_type(function->return_type)) {
+                print_error(ERR_INTERNAL);
+                return UNKNOWN;
+            }
+            return function->return_type;
+
+        case FUNC_STATE_UNRESOLVED:
+            break;
+
+        default:
+            print_error(ERR_INTERNAL);
+            return UNKNOWN;
+    }
+
+    const ASTNode *definition = semantic_find_function_definition(context, name, function);
+
+    if (definition == NULL) {
+        print_error(ERR_INTERNAL);
+        return UNKNOWN;
+    }
+
+    if (!symtable_set_func_state(symbol, FUNC_STATE_RESOLVING)) {
+        print_error(ERR_INTERNAL);
+        return UNKNOWN;
+    }
+
+    SemanticFunctionFrame frame = {.symbol = symbol, .previous = context->active_function};
+
+    SemanticContext body_context = *context;
+    body_context.active_function = &frame;
+
+    SemanticFlow body_type = semantic_analyze_function_body(definition, &body_context);
+
+    return semantic_finish_function_type(symbol, body_type);
+}
+
+/**
+ * @brief Analyzes every function body and validates the complete call graph.
+ */
+void semantic_analyze_functions(SemanticContext *context) {
+    if (context == NULL || context->program == NULL || context->program->type != AST_PROGRAM ||
+        context->scopes == NULL || context->scopes->top == NULL ||
+        context->active_function != NULL || context->call_graph != NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    ScopeStack globals = {0};
+    if (!scope_global_view(context->scopes, &globals)) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    SemanticCallGraph graph = {0};
+    const ASTNode *declaration = context->program->data.program.declarations;
+
+    while (declaration != NULL) {
+        if (declaration->type == AST_FUNCTION_DEF) {
+            graph.count++;
+        }
+        declaration = declaration->next;
+    }
+
+    if (graph.count > 0) {
+        graph.nodes = calloc(graph.count, sizeof(*graph.nodes));
+        if (graph.nodes == NULL) {
+            print_error(ERR_INTERNAL);
+            return;
+        }
+    }
+
+    size_t index = 0;
+    declaration = context->program->data.program.declarations;
+
+    while (declaration != NULL) {
+        if (declaration->type == AST_FUNCTION_DEF) {
+            const ASTFunctionDef *function = &declaration->data.function_def;
+            if (function->name == NULL) {
+                semantic_free_call_graph(&graph);
+                print_error(ERR_INTERNAL);
+                return;
+            }
+
+            const ASTNode *receiver = function->extension_receiver;
+            SymbolData *symbol;
+
+            if (receiver == NULL) {
+                symbol = symtable_find_symbol(&globals, function->name);
+            } else {
+                if (receiver->type != AST_PARAMETER) {
+                    semantic_free_call_graph(&graph);
+                    print_error(ERR_INTERNAL);
+                    return;
+                }
+                symbol = symtable_find_ext_method(&globals, receiver->data.parameter.type,
+                                                  function->name);
+            }
+
+            if (symbol == NULL || symbol->symbol_type != FUNCTION) {
+                semantic_free_call_graph(&graph);
+                print_error(ERR_INTERNAL);
+                return;
+            }
+
+            graph.nodes[index].symbol = symbol;
+            graph.nodes[index].definition = declaration;
+            index++;
+
+            /* Revisit previously resolved bodies to collect every call edge. */
+            if (!symbol->details.function.return_type_declared) {
+                if (!symtable_set_return_type(symbol, UNKNOWN)) {
+                    semantic_free_call_graph(&graph);
+                    print_error(ERR_INTERNAL);
+                    return;
+                }
+            }
+
+            if (!symtable_set_func_state(symbol, FUNC_STATE_UNRESOLVED)) {
+                semantic_free_call_graph(&graph);
+                print_error(ERR_INTERNAL);
+                return;
+            }
+        }
+        declaration = declaration->next;
+    }
+
+    SemanticContext global_context = *context;
+    global_context.scopes = &globals;
+    global_context.call_graph = &graph;
+
+    for (size_t i = 0; i < graph.count; i++) {
+        semantic_resolve_function(graph.nodes[i].symbol,
+                                  graph.nodes[i].definition->data.function_def.name,
+                                  &global_context);
+    }
+
+    bool valid = semantic_call_graph_is_valid(&graph);
+    semantic_free_call_graph(&graph);
+    globals.top = NULL;
+
+    if (!valid) {
+        print_error(ERR_TYPE);
+    }
+}
+
+/**
+ * @brief Checks interpolation parts and returns the resulting string type.
+ */
+static SemanticFlow semantic_interpolation_flow(const ASTNode *node, SemanticContext *context) {
+    bool can_complete = true;
+    const ASTNode *part = node->data.interpolated_string.parts;
+
+    while (part != NULL) {
+        SemanticFlow result = semantic_expression_flow(part, context);
+        if (result.can_complete && !semantic_is_concrete_type(result.type)) {
+            print_error(ERR_TYPE);
+            return (SemanticFlow){UNKNOWN, false};
+        }
+        can_complete = can_complete && result.can_complete;
+        part = part->next;
+    }
+
+    return (SemanticFlow){STRING, can_complete};
+}
+
+/**
+ * @brief Checks an explicit return against the enclosing function type.
+ */
+void semantic_analyze_return(const ASTNode *node, SemanticContext *context) {
+    if (node == NULL || node->type != AST_RETURN || context == NULL || context->scopes == NULL ||
+        context->scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    if (context->active_function == NULL) {
+        print_error(ERR_SEMANTIC);
+        return;
+    }
+
+    const SymbolData *symbol = context->active_function->symbol;
+
+    if (symbol == NULL || symbol->symbol_type != FUNCTION) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    const FunctionData *function = &symbol->details.function;
+
+    if (!function->return_type_declared) {
+        print_error(ERR_TYPE);
+        return;
+    }
+
+    if (!semantic_is_concrete_type(function->return_type)) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    const ASTNode *expression = node->data.return_stmt.expression;
+
+    if (expression == NULL) {
+        if (function->return_type != UNIT) {
+            print_error(ERR_SEMANTIC);
+        }
+        return;
+    }
+
+    SemanticFlow actual = semantic_expression_flow(expression, context);
+
+    if (actual.can_complete && function->return_type != UNIT) {
+        semantic_check_assignment_type(function->return_type, actual.type);
+    }
+}
+
+/**
+ * @brief Checks the shared prerequisites for node analysis.
+ */
+static bool semantic_flow_context_valid(const ASTNode *node, const SemanticContext *context) {
+    return node != NULL && context != NULL && context->scopes != NULL &&
+           context->scopes->top != NULL;
+}
+
+/**
+ * @brief Analyzes an expression and tracks returns inside its subexpressions.
+ */
+static SemanticFlow semantic_expression_flow(const ASTNode *node, SemanticContext *context) {
+    if (!semantic_flow_context_valid(node, context)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    switch (node->type) {
+        case AST_LITERAL_INT:
+            return (SemanticFlow){INT, true};
+        case AST_LITERAL_DOUBLE:
+            return (SemanticFlow){DOUBLE, true};
+        case AST_LITERAL_STRING:
+            return (SemanticFlow){STRING, true};
+        case AST_LITERAL_BOOLEAN:
+            return (SemanticFlow){BOOLEAN, true};
+
+        case AST_IDENTIFIER: {
+            const char *name = node->data.identifier.name;
+            SymbolData *symbol = semantic_require_symbol(context->scopes, name);
+            if (symbol->symbol_type == VARIABLE) {
+                return (SemanticFlow){symbol->data_type, true};
+            }
+            if (symbol->symbol_type != FUNCTION) {
+                print_error(ERR_INTERNAL);
+                return (SemanticFlow){UNKNOWN, false};
+            }
+            bool can_complete = semantic_check_arguments(NULL, &symbol->details.function, context);
+            DataType type = semantic_resolve_function(symbol, name, context);
+            return (SemanticFlow){type, can_complete};
+        }
+
+        case AST_FUNC_CALL: {
+            const char *name = node->data.func_call.name;
+            SymbolData *symbol = semantic_require_function(context->scopes, name);
+            bool can_complete = semantic_check_arguments(node->data.func_call.arg_lists,
+                                                         &symbol->details.function, context);
+            DataType type = semantic_resolve_function(symbol, name, context);
+            return (SemanticFlow){type, can_complete};
+        }
+
+        case AST_MEMBER_ACCESS:
+            return semantic_member_flow(node, context);
+
+        case AST_INTERPOLATED_STRING:
+            return semantic_interpolation_flow(node, context);
+
+        case AST_UNARY_OP: {
+            SemanticFlow operand = semantic_expression_flow(node->data.unary_op.operand, context);
+            TokenType op = node->data.unary_op.op;
+            /* A terminating operand produces no value to constrain the operator. */
+            DataType operand_type =
+                operand.can_complete ? operand.type : (op == TOKEN_NOT ? BOOLEAN : INT);
+            DataType type = semantic_unary_result_type(op, operand_type);
+            return (SemanticFlow){type, operand.can_complete};
+        }
+
+        case AST_BINARY_OP: {
+            SemanticFlow left = semantic_expression_flow(node->data.binary_op.left, context);
+            SemanticFlow right = semantic_expression_flow(node->data.binary_op.right, context);
+            TokenType op = node->data.binary_op.op;
+            bool logical = op == TOKEN_AND || op == TOKEN_OR;
+            DataType fallback = logical ? BOOLEAN : INT;
+            DataType left_type =
+                left.can_complete ? left.type : (right.can_complete ? right.type : fallback);
+            DataType right_type =
+                right.can_complete ? right.type : (left.can_complete ? left.type : fallback);
+            DataType type = semantic_binary_result_type(op, left_type, right_type);
+            /* The right operand of && and || may be skipped. */
+            bool can_complete = left.can_complete && (logical || right.can_complete);
+            return (SemanticFlow){type, can_complete};
+        }
+
+        case AST_IF_STATEMENT:
+            return semantic_if_flow(node, context, true, true);
+
+        default:
+            print_error(ERR_INTERNAL);
+            return (SemanticFlow){UNKNOWN, false};
+    }
+}
+
+/**
+ * @brief Checks an assignment and reports whether its value evaluation completes.
+ */
+static TypeCompatibility semantic_assignment_flow(const ASTNode *node, SemanticContext *context,
+                                                  bool *can_complete) {
+    *can_complete = false;
+    if (!semantic_flow_context_valid(node, context) || node->type != AST_VAR_ASSIGN) {
+        print_error(ERR_INTERNAL);
+        return TYPE_INCOMPATIBLE;
+    }
+
+    SymbolData *target =
+        semantic_require_assignment_target(context->scopes, node->data.var_assign.name);
+    SemanticFlow actual = semantic_expression_flow(node->data.var_assign.expression, context);
+    *can_complete = actual.can_complete;
+
+    if (!actual.can_complete) {
+        return TYPE_COMPATIBLE;
+    }
+
+    return semantic_check_assignment_type(target->data_type, actual.type);
+}
+
+/**
+ * @brief Registers a variable and tracks completion of its initializer.
+ */
+static TypeCompatibility semantic_definition_flow(const ASTNode *node, SemanticContext *context,
+                                                  bool *can_complete) {
+    *can_complete = false;
+    if (!semantic_flow_context_valid(node, context) || node->type != AST_VAR_DEF) {
+        print_error(ERR_INTERNAL);
+        return TYPE_INCOMPATIBLE;
+    }
+
+    ScopeStack *scopes = context->scopes;
+    semantic_check_new_local_name(scopes, node->data.var_def.name);
+    SemanticFlow actual = semantic_expression_flow(node->data.var_def.expression, context);
+    *can_complete = actual.can_complete;
+
+    DataType declared = node->data.var_def.explicit_type;
+    DataType variable_type = declared;
+    TypeCompatibility compatibility = TYPE_COMPATIBLE;
+
+    if (declared == UNKNOWN) {
+        /* No normal result means no concrete initializer type can be inferred. */
+        if (!actual.can_complete || !semantic_is_concrete_type(actual.type)) {
+            print_error(ERR_TYPE);
+            return TYPE_INCOMPATIBLE;
+        }
+        variable_type = actual.type;
+    } else {
+        if (!semantic_is_concrete_type(declared)) {
+            print_error(ERR_TYPE);
+            return TYPE_INCOMPATIBLE;
+        }
+        if (actual.can_complete) {
+            compatibility = semantic_check_assignment_type(declared, actual.type);
+        }
+    }
+
+    SymResult result = symtable_add_var(scopes, node->data.var_def.name, variable_type,
+                                        node->data.var_def.is_mutable);
+    if (result == SYM_DUPLICATE) {
+        print_error(ERR_REDEFINITION);
+        return TYPE_INCOMPATIBLE;
+    }
+    if (result != SYM_OK) {
+        print_error(ERR_INTERNAL);
+        return TYPE_INCOMPATIBLE;
+    }
+
+    return compatibility;
+}
+
+/**
+ * @brief Checks every block statement and tracks its reachable normal result.
+ */
+static SemanticFlow semantic_block_flow(const ASTNode *node, SemanticContext *context,
+                                        bool value_required) {
+    if (!semantic_flow_context_valid(node, context) || node->type != AST_BLOCK) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    ScopeStack *scopes = context->scopes;
+    if (!scope_push(scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    SemanticFlow result = {UNIT, true};
+    const ASTNode *statement = node->data.block.statements;
+
+    while (statement != NULL) {
+        bool needs_value = value_required && result.can_complete && statement->next == NULL;
+        SemanticFlow current = semantic_statement_flow(statement, context, needs_value);
+
+        /* Unreachable statements are checked but cannot change the block result. */
+        if (result.can_complete) {
+            result = current;
+        }
+        statement = statement->next;
+    }
+
+    if (!scope_pop(scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    return result;
+}
+
+/**
+ * @brief Checks a statement and whether execution can continue after it.
+ */
+static SemanticFlow semantic_statement_flow(const ASTNode *node, SemanticContext *context,
+                                            bool value_required) {
+    if (!semantic_flow_context_valid(node, context)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    switch (node->type) {
+        case AST_RETURN:
+            semantic_analyze_return(node, context);
+            return (SemanticFlow){UNIT, false};
+
+        case AST_VAR_DEF: {
+            bool can_complete;
+            semantic_definition_flow(node, context, &can_complete);
+            return (SemanticFlow){UNIT, can_complete};
+        }
+
+        case AST_VAR_ASSIGN: {
+            bool can_complete;
+            semantic_assignment_flow(node, context, &can_complete);
+            return (SemanticFlow){UNIT, can_complete};
+        }
+
+        case AST_BLOCK:
+            return semantic_block_flow(node, context, value_required);
+        case AST_IF_STATEMENT:
+            return semantic_if_flow(node, context, value_required, false);
+        case AST_WHILE_LOOP:
+            return semantic_while_flow(node, context);
+        case AST_FOR_LOOP:
+            return semantic_for_flow(node, context);
+
+        case AST_LITERAL_INT:
+        case AST_LITERAL_DOUBLE:
+        case AST_LITERAL_STRING:
+        case AST_LITERAL_BOOLEAN:
+        case AST_IDENTIFIER:
+        case AST_UNARY_OP:
+        case AST_BINARY_OP:
+        case AST_FUNC_CALL:
+        case AST_INTERPOLATED_STRING:
+        case AST_MEMBER_ACCESS:
+            return semantic_expression_flow(node, context);
+
+        default:
+            print_error(ERR_INTERNAL);
+            return (SemanticFlow){UNKNOWN, false};
+    }
+}
+
+/**
+ * @brief Analyzes a body in its own scope while preserving completion information.
+ */
+static SemanticFlow semantic_body_flow(const ASTNode *node, SemanticContext *context,
+                                       bool value_required) {
+    if (!semantic_flow_context_valid(node, context)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    if (node->type == AST_BLOCK) {
+        return semantic_block_flow(node, context, value_required);
+    }
+
+    ScopeStack *scopes = context->scopes;
+    if (!scope_push(scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    SemanticFlow result = semantic_statement_flow(node, context, value_required);
+    if (!scope_pop(scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    return result;
+}
+
+/**
+ * @brief Merges only branches that complete normally into the conditional value.
+ */
+static SemanticFlow semantic_if_flow(const ASTNode *node, SemanticContext *context,
+                                     bool value_required, bool require_else) {
+    if (!semantic_flow_context_valid(node, context) || node->type != AST_IF_STATEMENT) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    SemanticFlow condition = semantic_expression_flow(node->data.if_statement.condition, context);
+    if (condition.can_complete && condition.type != BOOLEAN) {
+        print_error(ERR_TYPE);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+    if (require_else && node->data.if_statement.else_block == NULL) {
+        print_error(ERR_SYNTAX);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    SemanticFlow then_result =
+        semantic_body_flow(node->data.if_statement.then_block, context, value_required);
+    SemanticFlow else_result = {UNIT, true};
+    if (node->data.if_statement.else_block != NULL) {
+        else_result =
+            semantic_body_flow(node->data.if_statement.else_block, context, value_required);
+    }
+
+    DataType type = UNIT;
+    if (value_required) {
+        if (then_result.can_complete && else_result.can_complete) {
+            if (!semantic_common_type(then_result.type, else_result.type, &type)) {
+                print_error(ERR_TYPE);
+                return (SemanticFlow){UNKNOWN, false};
+            }
+        } else if (then_result.can_complete) {
+            type = then_result.type;
+        } else if (else_result.can_complete) {
+            type = else_result.type;
+        }
+    }
+
+    bool can_complete =
+        condition.can_complete && (then_result.can_complete || else_result.can_complete);
+    return (SemanticFlow){type, can_complete};
+}
+
+/**
+ * @brief Checks a while body without assuming the loop executes.
+ */
+static SemanticFlow semantic_while_flow(const ASTNode *node, SemanticContext *context) {
+    if (!semantic_flow_context_valid(node, context) || node->type != AST_WHILE_LOOP) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    SemanticFlow condition = semantic_expression_flow(node->data.while_loop.condition, context);
+    if (condition.can_complete && condition.type != BOOLEAN) {
+        print_error(ERR_TYPE);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    (void)semantic_body_flow(node->data.while_loop.body, context, false);
+    return (SemanticFlow){UNIT, condition.can_complete};
+}
+
+/**
+ * @brief Checks a for loop without treating a body return as guaranteed.
+ */
+static SemanticFlow semantic_for_flow(const ASTNode *node, SemanticContext *context) {
+    if (!semantic_flow_context_valid(node, context) || node->type != AST_FOR_LOOP) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    bool can_complete = semantic_check_for_range(node, context);
+    ScopeStack *scopes = context->scopes;
+    if (!scope_push(scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    if (symtable_add_var(scopes, node->data.for_loop.iterator_name, INT, false) != SYM_OK) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    const ASTNode *guard = node->data.for_loop.guards;
+    while (guard != NULL) {
+        SemanticFlow result = semantic_expression_flow(guard, context);
+        if (result.can_complete && result.type != BOOLEAN) {
+            print_error(ERR_TYPE);
+            return (SemanticFlow){UNKNOWN, false};
+        }
+        guard = guard->next;
+    }
+
+    (void)semantic_body_flow(node->data.for_loop.body, context, false);
+    if (!scope_pop(scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    return (SemanticFlow){UNIT, can_complete};
+}
+
+/**
+ * @brief Checks a member receiver, arguments and resulting type.
+ */
+static SemanticFlow semantic_member_flow(const ASTNode *node, SemanticContext *context) {
+    if (!semantic_flow_context_valid(node, context) || node->type != AST_MEMBER_ACCESS ||
+        node->data.member_access.member_name == NULL) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    SemanticFlow receiver = semantic_expression_flow(node->data.member_access.object, context);
+
+    if (!semantic_is_concrete_type(receiver.type)) {
+        print_error(ERR_TYPE);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    const char *name = node->data.member_access.member_name;
+    SymbolData *symbol = symtable_find_ext_method(context->scopes, receiver.type, name);
+
+    if (symbol == NULL) {
+        print_error(ERR_UNDEFINED);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    if (symbol->symbol_type != FUNCTION || !symbol->details.function.is_extension) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+
+    bool arguments_complete = semantic_check_arguments(node->data.member_access.arg_lists,
+                                                       &symbol->details.function, context);
+
+    DataType type = semantic_resolve_function(symbol, name, context);
+
+    return (SemanticFlow){type, receiver.can_complete && arguments_complete};
 }
