@@ -8,9 +8,10 @@
 #include "semantic.h"
 
 #include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "error.h"
-
 /**
  * @brief distinguishes actual language value types from internal
  * markers such as UNKNOWN and ANY.
@@ -584,5 +585,227 @@ void semantic_analyze_for(const ASTNode *node, ScopeStack *scopes) {
 
     if (!scope_pop(scopes)) {
         print_error(ERR_INTERNAL);
+    }
+}
+/**
+ * @brief Counts parameter lists and their parameters.
+ */
+static void semantic_count_parameters(const ASTNode *lists, size_t *list_count,
+                                      size_t *parameter_count) {
+    *list_count = 0;
+    *parameter_count = 0;
+
+    const ASTNode *list = lists;
+
+    while (list != NULL) {
+        if (list->type != AST_PARAM_LIST) {
+            print_error(ERR_INTERNAL);
+            return;
+        }
+
+        (*list_count)++;
+
+        const ASTNode *parameter = list->data.param_list.parameters;
+
+        while (parameter != NULL) {
+            if (parameter->type != AST_PARAMETER) {
+                print_error(ERR_INTERNAL);
+                return;
+            }
+
+            (*parameter_count)++;
+            parameter = parameter->next;
+        }
+
+        list = list->next;
+    }
+}
+/**
+ * @brief Collects parameter names, types and list sizes into prepared arrays.
+ */
+static void semantic_collect_parameters(const ASTNode *lists, const char **parameter_names,
+                                        DataType *parameter_types, size_t *list_sizes) {
+    size_t list_index = 0;
+    size_t parameter_index = 0;
+
+    const ASTNode *list = lists;
+
+    while (list != NULL) {
+        if (list->type != AST_PARAM_LIST) {
+            print_error(ERR_INTERNAL);
+            return;
+        }
+
+        list_sizes[list_index] = 0;
+
+        const ASTNode *parameter = list->data.param_list.parameters;
+
+        while (parameter != NULL) {
+            if (parameter->type != AST_PARAMETER || parameter->data.parameter.name == NULL) {
+                print_error(ERR_INTERNAL);
+                return;
+            }
+
+            DataType type = parameter->data.parameter.type;
+
+            if (!semantic_is_concrete_type(type)) {
+                print_error(ERR_TYPE);
+                return;
+            }
+
+            parameter_names[parameter_index] = parameter->data.parameter.name;
+            parameter_types[parameter_index] = type;
+
+            list_sizes[list_index]++;
+            parameter_index++;
+
+            parameter = parameter->next;
+        }
+
+        list_index++;
+        list = list->next;
+    }
+}
+/**
+ * @brief Rejects duplicate parameter names across all parameter lists.
+ */
+static void semantic_check_parameter_names(const char *const *names, size_t parameter_count) {
+    for (size_t i = 0; i < parameter_count; i++) {
+        for (size_t j = 0; j < i; j++) {
+            if (strcmp(names[i], names[j]) == 0) {
+                print_error(ERR_REDEFINITION);
+                return;
+            }
+        }
+    }
+}
+/**
+ * @brief Registers a function signature without analyzing its body.
+ */
+void semantic_register_function(const ASTNode *node, ScopeStack *scopes) {
+    if (node == NULL || node->type != AST_FUNCTION_DEF || scopes == NULL || scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    const ASTFunctionDef *function = &node->data.function_def;
+
+    if (function->name == NULL || function->body == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    DataType return_type = UNKNOWN;
+
+    if (function->return_type_declared) {
+        return_type = function->return_type;
+
+        if (!semantic_is_concrete_type(return_type)) {
+            print_error(ERR_TYPE);
+            return;
+        }
+    }
+
+    const ASTNode *receiver = function->extension_receiver;
+
+    if (receiver != NULL) {
+        if (receiver->type != AST_PARAMETER || receiver->data.parameter.name == NULL) {
+            print_error(ERR_INTERNAL);
+            return;
+        }
+
+        if (!semantic_is_concrete_type(receiver->data.parameter.type)) {
+            print_error(ERR_TYPE);
+            return;
+        }
+    }
+
+    size_t list_count = 0;
+    size_t parameter_count = 0;
+
+    semantic_count_parameters(function->param_lists, &list_count, &parameter_count);
+
+    const char **parameter_names = NULL;
+    DataType *parameter_types = NULL;
+    size_t *list_sizes = NULL;
+
+    if (parameter_count > 0) {
+        parameter_names = calloc(parameter_count, sizeof(*parameter_names));
+        parameter_types = calloc(parameter_count, sizeof(*parameter_types));
+    }
+
+    if (list_count > 0) {
+        list_sizes = calloc(list_count, sizeof(*list_sizes));
+    }
+
+    if ((parameter_count > 0 && (parameter_names == NULL || parameter_types == NULL)) ||
+        (list_count > 0 && list_sizes == NULL)) {
+        free(parameter_names);
+        free(parameter_types);
+        free(list_sizes);
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    semantic_collect_parameters(function->param_lists, parameter_names, parameter_types,
+                                list_sizes);
+
+    semantic_check_parameter_names(parameter_names, parameter_count);
+
+    if (receiver != NULL) {
+        for (size_t i = 0; i < parameter_count; i++) {
+            if (strcmp(receiver->data.parameter.name, parameter_names[i]) == 0) {
+                free(parameter_names);
+                free(parameter_types);
+                free(list_sizes);
+                print_error(ERR_REDEFINITION);
+                return;
+            }
+        }
+    }
+
+    SymResult result;
+
+    if (receiver == NULL) {
+        result = symtable_add_func_with_names(scopes, function->name, return_type, parameter_names,
+                                              parameter_types, list_sizes, list_count,
+                                              function->return_type_declared);
+    } else {
+        result = symtable_add_ext_method_with_names(
+            scopes, receiver->data.parameter.type, function->name, return_type, parameter_names,
+            parameter_types, list_sizes, list_count, function->return_type_declared);
+    }
+
+    free(parameter_names);
+    free(parameter_types);
+    free(list_sizes);
+
+    if (result == SYM_DUPLICATE) {
+        print_error(ERR_REDEFINITION);
+        return;
+    }
+
+    if (result != SYM_OK) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+}
+/**
+ * @brief Registers all top-level function signatures before body analysis.
+ */
+void semantic_register_functions(const ASTNode *node, ScopeStack *scopes) {
+    if (node == NULL || node->type != AST_PROGRAM || scopes == NULL || scopes->top == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    const ASTNode *declaration = node->data.program.declarations;
+
+    while (declaration != NULL) {
+        if (declaration->type == AST_FUNCTION_DEF) {
+            semantic_register_function(declaration, scopes);
+        }
+
+        declaration = declaration->next;
     }
 }
