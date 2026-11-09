@@ -106,4 +106,12 @@ DataType semantic_analyze_if(const ASTNode *node, ScopeStack *scopes, bool value
  * @brief Checks a for range, iterator, guards and body.
  */
 void semantic_analyze_for(const ASTNode *node, ScopeStack *scopes);
+/**
+ * @brief Registers a function signature without analyzing its body.
+ */
+void semantic_register_function(const ASTNode *node, ScopeStack *scopes);
+/**
+ * @brief Registers all top-level function signatures before body analysis.
+ */
+void semantic_register_functions(const ASTNode *node, ScopeStack *scopes);
 #endif
