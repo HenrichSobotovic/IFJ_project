@@ -1331,6 +1331,8 @@ static SemanticFlow semantic_expression_flow(const ASTNode *node, SemanticContex
     }
 
     switch (node->type) {
+        case AST_LITERAL_UNIT:
+            return (SemanticFlow){UNIT, true};
         case AST_LITERAL_INT:
             return (SemanticFlow){INT, true};
         case AST_LITERAL_DOUBLE:
@@ -1557,6 +1559,7 @@ static SemanticFlow semantic_statement_flow(const ASTNode *node, SemanticContext
         case AST_LITERAL_DOUBLE:
         case AST_LITERAL_STRING:
         case AST_LITERAL_BOOLEAN:
+        case AST_LITERAL_UNIT:
         case AST_IDENTIFIER:
         case AST_UNARY_OP:
         case AST_BINARY_OP:
@@ -1742,4 +1745,93 @@ static SemanticFlow semantic_member_flow(const ASTNode *node, SemanticContext *c
     DataType type = semantic_resolve_function(symbol, name, context);
 
     return (SemanticFlow){type, receiver.can_complete && arguments_complete};
+}
+
+/**
+ * @brief Finds the single entry function and rejects entry parameters.
+ */
+static const ASTNode *semantic_require_main(const ASTNode *program, const ScopeStack *scopes) {
+    const ASTNode *entry = NULL;
+    const ASTNode *declaration = program->data.program.declarations;
+
+    while (declaration != NULL) {
+        if (declaration->type != AST_FUNCTION_DEF) {
+            print_error(ERR_SYNTAX);
+            return NULL;
+        }
+
+        if (declaration->data.function_def.is_main) {
+            if (entry != NULL) {
+                print_error(ERR_REDEFINITION);
+                return NULL;
+            }
+            entry = declaration;
+        }
+
+        declaration = declaration->next;
+    }
+
+    if (entry == NULL) {
+        print_error(ERR_UNDEFINED);
+        return NULL;
+    }
+
+    if (entry->data.function_def.extension_receiver != NULL) {
+        print_error(ERR_FUNCTION_CALL);
+        return NULL;
+    }
+
+    SymbolData *symbol = semantic_require_symbol(scopes, entry->data.function_def.name);
+
+    if (symbol->symbol_type != FUNCTION) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+
+    if (symbol->details.function.parameter_count != 0) {
+        print_error(ERR_FUNCTION_CALL);
+        return NULL;
+    }
+
+    return entry;
+}
+
+/**
+ * @brief Initializes symbols, checks the program and returns its entry function.
+ * @param program Program AST.
+ * @param scopes Empty, zero-initialized stack; the caller destroys it after use.
+ * @return Borrowed pointer to the entry function in the AST.
+ */
+const ASTNode *semantic_analyze_program(const ASTNode *program, ScopeStack *scopes) {
+    if (program == NULL || program->type != AST_PROGRAM || scopes == NULL || scopes->top != NULL) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+
+    if (!scope_init(scopes)) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+
+    if (!symtable_init_builtins(scopes)) {
+        scope_destroy(scopes);
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+
+    semantic_register_functions(program, scopes);
+    const ASTNode *entry = semantic_require_main(program, scopes);
+
+    SemanticContext context = {.scopes = scopes, .program = program};
+
+    semantic_analyze_functions(&context);
+
+    SymbolData *symbol = semantic_require_symbol(scopes, entry->data.function_def.name);
+
+    if (symbol->details.function.return_type != UNIT) {
+        print_error(ERR_TYPE);
+        return NULL;
+    }
+
+    return entry;
 }

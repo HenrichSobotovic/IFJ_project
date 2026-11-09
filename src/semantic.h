@@ -148,4 +148,12 @@ void semantic_analyze_functions(SemanticContext *context);
  */
 void semantic_analyze_return(const ASTNode *node, SemanticContext *context);
 
+/**
+ * @brief Initializes symbols, checks the program and returns its entry function.
+ * @param program Program AST.
+ * @param scopes Empty, zero-initialized stack; the caller destroys it after use.
+ * @return Borrowed pointer to the entry function in the AST.
+ */
+const ASTNode *semantic_analyze_program(const ASTNode *program, ScopeStack *scopes);
+
 #endif
