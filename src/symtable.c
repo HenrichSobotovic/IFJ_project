@@ -483,6 +483,25 @@ bool scope_init(ScopeStack *stack) {
     return scope_push(stack);
 }
 
+/**
+ * @brief Creates a borrowed view of the global scope.
+ */
+bool scope_global_view(const ScopeStack *source, ScopeStack *view) {
+    if (source == NULL || source->top == NULL || view == NULL || source == view ||
+        view->top != NULL) {
+        return false;
+    }
+
+    ScopeNode *global = source->top;
+
+    while (global->next != NULL) {
+        global = global->next;
+    }
+
+    view->top = global;
+    return true;
+}
+
 bool scope_push(ScopeStack *stack) {
     ScopeNode *scope_node;
 
@@ -770,7 +789,7 @@ bool symtable_init_builtins(ScopeStack *stack) {
         return false;
     }
     result =
-        symtable_add_func(stack, "substr", STRING, sub_str_params, sub_str_list_sizes, 1, true);
+        symtable_add_func(stack, "subStr", STRING, sub_str_params, sub_str_list_sizes, 1, true);
     if (result != SYM_OK) {
         return false;
     }

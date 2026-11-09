@@ -205,6 +205,15 @@ void free_symbol_data(void *value);
 bool scope_init(ScopeStack *stack);
 
 /**
+ * @brief Creates a borrowed view of the global scope.
+ * @param source Existing scope stack.
+ * @param view Empty destination stack, distinct from source.
+ * @return `true` on success, otherwise `false`.
+ * @note Do not destroy the view or pop its borrowed global scope.
+ */
+bool scope_global_view(const ScopeStack *source, ScopeStack *view);
+
+/**
  * @brief Pushes an empty local scope onto the stack.
  * @param stack Stack receiving the new scope.
  * @return `true` on success, otherwise `false`.
