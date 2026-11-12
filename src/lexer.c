@@ -31,7 +31,7 @@
  * @param dstr pointer to the dynamic string structure to initialize.
  * @return true on success, false if malloc fails.
  */
-bool init_string(DynamicString *dstr) {
+static bool init_string(DynamicString *dstr) {
     dstr->str = (char *)malloc(INITIAL_CAPACITY * sizeof(char));
     if (dstr->str == NULL) {
         return false;
@@ -48,7 +48,7 @@ bool init_string(DynamicString *dstr) {
  * @param dstr pointer to the dynamic string structure to realloc.
  * @return true on success, false if realloc fails.
  */
-bool append_char(DynamicString *dstr, char c) {
+static bool append_char(DynamicString *dstr, char c) {
     if (dstr->length + 1 >= dstr->capacity) {
         int new_capacity;
 
@@ -82,10 +82,6 @@ static void append_char_check(DynamicString *dstr, char c) {
     }
 }
 
-/**
- * @brief freeing the memory.
- * @param dstr pointer to the dynamic string structure to free.
- */
 void free_string(DynamicString *dstr) {
     if (dstr->str != NULL) {
         free(dstr->str);
@@ -167,11 +163,6 @@ static const Keyword keywords[] = {
     {"for", TOKEN_KW_FOR},       {"List", TOKEN_KW_LIST},     {"match", TOKEN_KW_MATCH},
     {"type", TOKEN_KW_TYPE}};
 
-/**
- * @brief using function to find out if the given string is keyword.
- * @param str string to check.
- * @return token type of the matching keyword or TOKEN_IDENTIFIER if the string is not a keyword.
- */
 TokenType keyword_check(const char *str) {
     for (size_t idx = 0; idx < sizeof keywords / sizeof keywords[0]; idx++) {
         if (strcmp(str, keywords[idx].name) == 0) {
@@ -368,15 +359,6 @@ static void count_newline(int c, int *line) {
     }
 }
 
-/**
- * @brief main function of lexical analyzer.
- * Function is reading characters from stdin character after character
- * and using finite state machine (FSM) to connect them into offical tokens
- * of IFJ26 language. It is automatically skipping basic whitespace
- * characters. Also it internally manages occupancy levels (indent and dedent)
- * and state during interpolation.
- * @return token structure representing an identified token.
- */
 Token get_token(void) {
     // number of DEDENT tokens that still have to be returned
     static int pending_dedents = 0;
