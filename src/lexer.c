@@ -1120,14 +1120,14 @@ Token get_token(void) {
                         }
                     }
                 } else {
-                  while (quote_count > 0) {
-                      append_char_check(&dstr, '"');
-                      quote_count--;
-                  }
-                  count_newline(c, &line);
-                  append_char_check(&dstr, (char)c);
-              }
-              break;
+                    while (quote_count > 0) {
+                        append_char_check(&dstr, '"');
+                        quote_count--;
+                    }
+                    count_newline(c, &line);
+                    append_char_check(&dstr, (char)c);
+                }
+                break;
 
             // After '\' in a one-line string. Accepts \n, \r, \t, \\ and \", anything else is an
             // error.
