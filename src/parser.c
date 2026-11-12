@@ -246,12 +246,6 @@ static Token remember_token(Token token) {
     return token;
 }
 
-/**
- * @brief returns the next token from the lexer.
- * EOL is skipped if the next token is else, because else cannot start a new statement.
- * Otherwise the token after EOL is saved and returned in the next call.
- * @return next token for the parser.
- */
 Token get_next_token(void) {
     if (has_held_token) {
         has_held_token = false;
@@ -311,9 +305,6 @@ static void match(TokenType expected_token_type) {
     }
 }
 
-/**
- * @brief starts the syntax analysis of the whole program.
- */
 ASTNode *parse_program(void) {
     static bool cleanup_registered = false;
     ASTNode *program;
@@ -333,10 +324,6 @@ ASTNode *parse_program(void) {
     return program;
 }
 
-/**
- * @brief parses the prolog of the program, it must be exactly "import ifj26.*" and the end of line.
- * Syntax error if the identifier is not ifj26.
- */
 void parse_prolog(void) {
     while (current_token.type == TOKEN_EOL) {
         match(TOKEN_EOL);
@@ -359,10 +346,6 @@ void parse_prolog(void) {
     }
 }
 
-/**
- * @brief parses the list of top level definitions.
- * Each definition is a function or an extension. The list ends on any other token.
- */
 ASTNode *parse_functions(void) {
     ASTNode *functions;
     ASTNode *tail;
@@ -392,9 +375,6 @@ ASTNode *parse_functions(void) {
     return NULL;
 }
 
-/**
- * @brief parses the extension definition.
- */
 ASTNode *parse_extension_def(void) {
     char *receiver_name;
     DataType receiver_type;
@@ -415,9 +395,6 @@ ASTNode *parse_extension_def(void) {
     return functions;
 }
 
-/**
- * @brief parses the definition of one function.
- */
 ASTNode *parse_function_def(bool is_main, ASTNode *extension_receiver) {
     char *name;
     ASTNode *parameters;
@@ -442,9 +419,6 @@ ASTNode *parse_function_def(bool is_main, ASTNode *extension_receiver) {
     return function;
 }
 
-/**
- * @brief chooses the form of the function body.
- */
 ASTNode *parse_function_types_of_lining(void) {
     if (current_token.type == TOKEN_EOL) {
         return parse_function_multiline();
@@ -455,9 +429,6 @@ ASTNode *parse_function_types_of_lining(void) {
     }
 }
 
-/**
- * @brief parses the function body written as an indented block.
- */
 ASTNode *parse_function_multiline(void) {
     ASTNode *first;
     ASTNode *rest;
@@ -475,9 +446,6 @@ ASTNode *parse_function_multiline(void) {
     return track_ast_node(create_block_node(first));
 }
 
-/**
- * @brief parses the optional return type of the function (colon and type).
- */
 DataType parse_optional_return_type(bool *out_declared) {
     *out_declared = false;
     if (current_token.type == TOKEN_COLON) {
@@ -488,10 +456,6 @@ DataType parse_optional_return_type(bool *out_declared) {
     return UNKNOWN;
 }
 
-/**
- * @brief parses zero or more parameter lists in brackets after the function name.
- * Every list is parsed recursively, so more lists can follow each other.
- */
 ASTNode *parse_types_of_bracketing(void) {
     ASTNode *head = NULL;
     ASTNode *tail = NULL;
@@ -507,9 +471,6 @@ ASTNode *parse_types_of_bracketing(void) {
     return head;
 }
 
-/**
- * @brief parses the optional annotation @main before the function.
- */
 bool parse_main_annotation(void) {
     if (current_token.type == TOKEN_ANNOT_MAIN) {
         match(TOKEN_ANNOT_MAIN);
@@ -519,18 +480,12 @@ bool parse_main_annotation(void) {
     return false;
 }
 
-/**
- * @brief parses the optional end of line after the annotation @main.
- */
 void parse_main_types_of_lining(void) {
     while (current_token.type == TOKEN_EOL) {
         match(TOKEN_EOL);
     }
 }
 
-/**
- * @brief parses the parameter list if it is not empty.
- */
 ASTNode *parse_parameters_non_empty(void) {
     char *name;
     DataType type;
@@ -556,10 +511,6 @@ ASTNode *parse_parameters_non_empty(void) {
     return NULL;
 }
 
-/**
- * @brief parses a data type.
- * Allowed types are String, Int, Double, Unit and Boolean, otherwise the syntax error is printed.
- */
 DataType parse_type(void) {
     switch (current_token.type) {
         case TOKEN_KW_STRING:
@@ -583,9 +534,6 @@ DataType parse_type(void) {
     }
 }
 
-/**
- * @brief parses the body of the extension.
- */
 ASTNode *parse_body_of_extension(ASTNode *receiver) {
     ASTNode *functions;
     ASTNode *tail;
@@ -603,9 +551,6 @@ ASTNode *parse_body_of_extension(ASTNode *receiver) {
     return functions;
 }
 
-/**
- * @brief parses the other methods inside the block of the extension.
- */
 ASTNode *parse_extension_methods(ASTNode *receiver) {
     ASTNode *function;
 
@@ -620,10 +565,6 @@ ASTNode *parse_extension_methods(ASTNode *receiver) {
     return NULL;
 }
 
-/**
- * @brief parses the statements of a block until the token DEDENT.
- * Every statement is followed by its end.
- */
 ASTNode *parse_statement_list(void) {
     ASTNode *statement;
     ASTNode *rest;
@@ -644,10 +585,6 @@ ASTNode *parse_statement_list(void) {
     return statement;
 }
 
-/**
- * @brief chooses the kind of the statement by the first token and parses it.
- * Any token that is not a keyword of a statement starts an expression statement.
- */
 ASTNode *parse_statement(void) {
     switch (current_token.type) {
         case TOKEN_KW_IF:
@@ -667,10 +604,6 @@ ASTNode *parse_statement(void) {
     }
 }
 
-/**
- * @brief parses the if statement, it is a condition, the keyword then, a body and the optional
- * else.
- */
 ASTNode *parse_if_statement(void) {
     ASTNode *condition;
     ASTNode *then_block;
@@ -706,9 +639,6 @@ static ASTNode *parse_if_expression(void) {
     return track_ast_node(create_if_node(condition, then_block, else_block));
 }
 
-/**
- * @brief parses the optional else part of the if statement.
- */
 ASTNode *parse_else_or_not(void) {
     if (current_token.type == TOKEN_KW_ELSE) {
         match(TOKEN_KW_ELSE);
@@ -717,9 +647,6 @@ ASTNode *parse_else_or_not(void) {
     return NULL;
 }
 
-/**
- * @brief parses the while loop, it is a condition, the keyword do and a body.
- */
 ASTNode *parse_while_statement(void) {
     ASTNode *condition;
 
@@ -729,9 +656,6 @@ ASTNode *parse_while_statement(void) {
     return track_ast_node(create_while_node(condition, parse_body_of_statement()));
 }
 
-/**
- * @brief parses the definition of an immutable variable.
- */
 ASTNode *parse_val_statement(void) {
     char *name;
     DataType type;
@@ -747,9 +671,6 @@ ASTNode *parse_val_statement(void) {
     return node;
 }
 
-/**
- * @brief parses the definition of a mutable variable.
- */
 ASTNode *parse_var_statement(void) {
     char *name;
     DataType type;
@@ -765,9 +686,6 @@ ASTNode *parse_var_statement(void) {
     return node;
 }
 
-/**
- * @brief parses the optional type of a variable (colon and type).
- */
 DataType parse_type_of_val_var(void) {
     if (current_token.type == TOKEN_COLON) {
         match(TOKEN_COLON);
@@ -776,17 +694,11 @@ DataType parse_type_of_val_var(void) {
     return UNKNOWN;
 }
 
-/**
- * @brief parses the return statement with the optional return value.
- */
 ASTNode *parse_return_statement(void) {
     match(TOKEN_KW_RETURN);
     return track_ast_node(create_return_node(parse_return_value()));
 }
 
-/**
- * @brief parses the optional value of return.
- */
 ASTNode *parse_return_value(void) {
     if (current_token.type == TOKEN_EOL || current_token.type == TOKEN_SEMICOLON ||
         current_token.type == TOKEN_DEDENT || current_token.type == TOKEN_KW_ELSE) {
@@ -796,9 +708,6 @@ ASTNode *parse_return_value(void) {
     }
 }
 
-/**
- * @brief parses the for loop, it is a header, the keyword do and a body.
- */
 ASTNode *parse_for_statement(void) {
     char *iterator_name;
     ASTNode *from;
@@ -882,9 +791,6 @@ static ASTNode *parse_more_ifs_multiline_ast(void) {
     return condition;
 }
 
-/**
- * @brief parses a statement that is only an expression and if '=' follows, it is an assignment.
- */
 ASTNode *parse_expression_statement(void) {
     ASTNode *expression = parse_expression_node();
 
@@ -905,9 +811,6 @@ ASTNode *parse_expression_statement(void) {
     return expression;
 }
 
-/**
- * @brief parses the right side where an if can be used as an expression.
- */
 ASTNode *parse_expression_or_if(void) {
     if (current_token.type == TOKEN_KW_IF) {
         return parse_if_expression();
@@ -915,9 +818,6 @@ ASTNode *parse_expression_or_if(void) {
     return parse_expression_node();
 }
 
-/**
- * @brief parses the body of if, while or for.
- */
 ASTNode *parse_body_of_statement(void) {
     if (current_token.type == TOKEN_EOL) {
         ASTNode *first;
@@ -938,11 +838,6 @@ ASTNode *parse_body_of_statement(void) {
     return parse_statement();
 }
 
-/**
- * @brief parses the end of a statement.
- * It is a semicolon with the optional end of line, or the end of line.
- * No additional separator is required after a block (DEDENT), before DEDENT, or before EOF.
- */
 void parse_end_of_statement(void) {
     if (current_token.type == TOKEN_SEMICOLON) {
         match(TOKEN_SEMICOLON);
@@ -957,10 +852,6 @@ void parse_end_of_statement(void) {
     }
 }
 
-/**
- * @brief parses the optional end of line after a single-line function body.
- * No additional separator is required after a block (DEDENT), before DEDENT, or before EOF.
- */
 void parse_eol_or_not(void) {
     if (current_token.type == TOKEN_SEMICOLON) {
         match(TOKEN_SEMICOLON);

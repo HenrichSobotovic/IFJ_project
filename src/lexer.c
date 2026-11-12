@@ -350,6 +350,25 @@ static bool rest_of_line_is_empty(void) {
 }
 
 /**
+ * @brief Increments the line counter on '\n', or on standalone '\r' not followed by '\n'.
+ * @param c Current character read from stdin.
+ * @param line Pointer to the current line counter.
+ */
+static void count_newline(int c, int *line) {
+    if (c == '\n') {
+        (*line)++;
+    } else if (c == '\r') {
+        int next_c = fgetc(stdin);
+        if (next_c != EOF) {
+            ungetc(next_c, stdin);
+        }
+        if (next_c != '\n') {
+            (*line)++;
+        }
+    }
+}
+
+/**
  * @brief main function of lexical analyzer.
  * Function is reading characters from stdin character after character
  * and using finite state machine (FSM) to connect them into offical tokens
@@ -471,9 +490,7 @@ Token get_token(void) {
 
                 else if (c == '\n' || c == '\r') {
                     if (paren_depth > 0) {
-                        if (c == '\n') {
-                            line++;
-                        }
+                        count_newline(c, &line);
                         paren_line_start = true;
                         paren_indent = 0;
                         paren_tab = false;
@@ -482,9 +499,7 @@ Token get_token(void) {
 
                     if (is_start_of_line) {
                         token.line = line;
-                        if (c == '\n') {
-                            line++;
-                        }
+                        count_newline(c, &line);
                         line_indent = 0;
                         tab_in_indent = false;
                         continue;
@@ -493,9 +508,7 @@ Token get_token(void) {
                     is_start_of_line = true;
                     token.type = TOKEN_EOL;
                     token.line = line;
-                    if (c == '\n') {
-                        line++;
-                    }
+                    count_newline(c, &line);
                     free_string(&dstr);
                     return token;
                 }
@@ -1043,9 +1056,7 @@ Token get_token(void) {
                         }
                     }
                 } else if (c == EOF || c == '\n' || c == '\r') {
-                    if (c == '\n') {
-                        line++;
-                    }
+                    count_newline(c, &line);
                     lexical_error(&dstr);
                 } else {
                     append_char_check(&dstr, (char)c);
@@ -1109,16 +1120,14 @@ Token get_token(void) {
                         }
                     }
                 } else {
-                    while (quote_count > 0) {
-                        append_char_check(&dstr, '"');
-                        quote_count--;
-                    }
-                    if (c == '\n') {
-                        line++;
-                    }
-                    append_char_check(&dstr, (char)c);
-                }
-                break;
+                  while (quote_count > 0) {
+                      append_char_check(&dstr, '"');
+                      quote_count--;
+                  }
+                  count_newline(c, &line);
+                  append_char_check(&dstr, (char)c);
+              }
+              break;
 
             // After '\' in a one-line string. Accepts \n, \r, \t, \\ and \", anything else is an
             // error.
@@ -1260,9 +1269,7 @@ Token get_token(void) {
                 } else if (c == '/') {
                     state = STATE_BLOCK_COMMENT_NEST;
                 } else if (c == '\n' || c == '\r') {
-                    if (c == '\n') {
-                        line++;
-                    }
+                    count_newline(c, &line);
                     comment_has_newline = true;
                 } else if (c == EOF) {
                     lexical_error(&dstr);
@@ -1280,9 +1287,7 @@ Token get_token(void) {
                     lexical_error(&dstr);
                 } else {
                     if (c == '\n' || c == '\r') {
-                        if (c == '\n') {
-                            line++;
-                        }
+                        count_newline(c, &line);
                         comment_has_newline = true;
                     }
                     state = STATE_BLOCK_COMMENT;
@@ -1326,9 +1331,7 @@ Token get_token(void) {
                     lexical_error(&dstr);
                 } else {
                     if (c == '\n' || c == '\r') {
-                        if (c == '\n') {
-                            line++;
-                        }
+                        count_newline(c, &line);
                         comment_has_newline = true;
                     }
                     state = STATE_BLOCK_COMMENT;
