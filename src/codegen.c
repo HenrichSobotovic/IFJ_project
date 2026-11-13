@@ -7,10 +7,23 @@
 
 #include "codegen.h"
 
+#include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "codegen_internal.h"
 #include "error.h"
+
+/**
+ * @brief initial capacity of the function body buffer in bytes.
+ */
+#define CG_BUFFER_INITIAL_CAPACITY 64
+
+/**
+ * @brief initial number of DEFVAR names, a typical function has only a few variables.
+ */
+#define CG_DEFVARS_INITIAL_CAPACITY 16
 
 /**
  * @brief finds the function with the annotation @main.
@@ -45,6 +58,148 @@ static void gen_all_functions(CodeGenContext *context, ASTNode *program) {
         }
         declaration = declaration->next;
     }
+}
+
+/**
+ * @brief appends text to the end of the buffer, enlarges the buffer if needed.
+ * The buffer always stays terminated with '\0'.
+ */
+static void cg_buffer_append(CodeGenBuffer *buffer, const char *text, size_t text_length) {
+    size_t needed_space = buffer->length + text_length + 1;  // +1 for '\0'
+
+    if (needed_space > buffer->capacity) {
+        size_t new_capacity = buffer->capacity;
+
+        if (new_capacity == 0) {
+            new_capacity = CG_BUFFER_INITIAL_CAPACITY;
+        }
+
+        while (new_capacity < needed_space) {
+            new_capacity *= 2;
+        }
+        char *tmp = realloc(buffer->data, new_capacity);
+
+        if (tmp == NULL) {
+            print_error(ERR_INTERNAL);
+            return;
+        }
+
+        buffer->data = tmp;
+        buffer->capacity = new_capacity;
+    }
+
+    memcpy(buffer->data + buffer->length, text, text_length);
+    buffer->length += text_length;
+    buffer->data[buffer->length] = '\0';
+}
+
+void cg_buffer_clear(CodeGenBuffer *buffer) {
+    buffer->length = 0;
+
+    if (buffer->data != NULL) {
+        buffer->data[0] = '\0';
+    }
+}
+
+void cg_buffer_free(CodeGenBuffer *buffer) {
+    free(buffer->data);
+    buffer->data = NULL;
+    buffer->length = 0;
+    buffer->capacity = 0;
+}
+
+/**
+ * @brief formats a string like vsprintf into newly allocated memory.
+ * @return allocated string.
+ */
+static char *cg_vformat(const char *format, va_list args) {
+    va_list copy;
+    va_copy(copy, args);
+    int length = vsnprintf(NULL, 0, format, copy);
+    va_end(copy);
+
+    if (length < 0) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+
+    char *tmp = malloc((size_t)length + 1);
+    if (tmp == NULL) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+
+    vsnprintf(tmp, length + 1, format, args);
+    return tmp;
+}
+
+void cg_printf(CodeGenContext *context, const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    char *tmp = cg_vformat(format, args);
+    va_end(args);
+    cg_buffer_append(&context->body, tmp, strlen(tmp));
+    free(tmp);
+}
+
+/**
+ * @brief formats a string like sprintf into newly allocated memory.
+ * @return allocated string.
+ */
+static char *cg_format(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    char *tmp = cg_vformat(format, args);
+    va_end(args);
+    return tmp;
+}
+
+void cg_defvar_add(CodeGenContext *context, const char *name) {
+    if (context->defvars.count == context->defvars.capacity) {
+        size_t new_capacity = context->defvars.capacity;
+
+        if (new_capacity == 0) {
+            new_capacity = CG_DEFVARS_INITIAL_CAPACITY;
+        } else {
+            new_capacity *= 2;
+        }
+
+        char **tmp = realloc(context->defvars.names, new_capacity * sizeof(char *));
+
+        if (tmp == NULL) {
+            print_error(ERR_INTERNAL);
+            return;
+        }
+
+        context->defvars.names = tmp;
+        context->defvars.capacity = new_capacity;
+    }
+
+    context->defvars.names[context->defvars.count] = cg_format("%s", name);
+    context->defvars.count++;
+}
+
+char *cg_new_temp(CodeGenContext *context) {
+    char *tmp_name = cg_format("LF@%%t%zu", context->temp_counter);
+    context->temp_counter++;
+    cg_defvar_add(context, tmp_name);
+    return tmp_name;
+}
+
+void cg_defvars_clear(CodeGenDefvarList *list) {
+    for (size_t idx = 0; idx < list->count; idx++) {
+        free(list->names[idx]);
+    }
+
+    list->count = 0;
+}
+
+void cg_defvars_free(CodeGenDefvarList *list) {
+    cg_defvars_clear(list);
+    free(list->names);
+    list->names = NULL;
+    list->count = 0;
+    list->capacity = 0;
 }
 
 void generate_code(ASTNode *program, FILE *out, SymTable *global_scopes, ScopeStack *scope_stack) {
