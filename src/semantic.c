@@ -72,6 +72,17 @@ static SymbolData *semantic_require_function(const ScopeStack *scopes, const cha
 static DataType semantic_resolve_function(SymbolData *symbol, const char *name,
                                           SemanticContext *context);
 /**
+ * @brief Stores the resolved static type into an AST node for code generation.
+ * @param node Analyzed node.
+ * @param type Resolved type.
+ */
+static void semantic_annotate(const ASTNode *node, DataType type) {
+    if (node != NULL) {
+        ((ASTNode *)node)->value_type = type;
+    }
+}
+
+/**
  * @brief distinguishes actual language value types from internal
  * markers such as UNKNOWN and ANY.
  */
@@ -1131,7 +1142,9 @@ static DataType semantic_resolve_function(SymbolData *symbol, const char *name,
 
     SemanticFlow body_type = semantic_analyze_function_body(definition, &body_context);
 
-    return semantic_finish_function_type(symbol, body_type);
+    DataType return_type = semantic_finish_function_type(symbol, body_type);
+    semantic_annotate(definition, return_type);
+    return return_type;
 }
 
 /**
@@ -1322,9 +1335,9 @@ static bool semantic_flow_context_valid(const ASTNode *node, const SemanticConte
 }
 
 /**
- * @brief Analyzes an expression and tracks returns inside its subexpressions.
+ * @brief Analyzes an expression without storing its type.
  */
-static SemanticFlow semantic_expression_flow(const ASTNode *node, SemanticContext *context) {
+static SemanticFlow semantic_expression_flow_impl(const ASTNode *node, SemanticContext *context) {
     if (!semantic_flow_context_valid(node, context)) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
@@ -1408,6 +1421,15 @@ static SemanticFlow semantic_expression_flow(const ASTNode *node, SemanticContex
 }
 
 /**
+ * @brief Analyzes an expression and stores its resulting type into the node.
+ */
+static SemanticFlow semantic_expression_flow(const ASTNode *node, SemanticContext *context) {
+    SemanticFlow flow = semantic_expression_flow_impl(node, context);
+    semantic_annotate(node, flow.type);
+    return flow;
+}
+
+/**
  * @brief Checks an assignment and reports whether its value evaluation completes.
  */
 static TypeCompatibility semantic_assignment_flow(const ASTNode *node, SemanticContext *context,
@@ -1466,6 +1488,8 @@ static TypeCompatibility semantic_definition_flow(const ASTNode *node, SemanticC
             compatibility = semantic_check_assignment_type(declared, actual.type);
         }
     }
+
+    semantic_annotate(node, variable_type);
 
     SymResult result = symtable_add_var(scopes, node->data.var_def.name, variable_type,
                                         node->data.var_def.is_mutable);

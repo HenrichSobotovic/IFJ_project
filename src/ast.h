@@ -214,6 +214,8 @@ typedef struct {
  */
 struct ASTNode {
     ASTNodeType type;
+    // Static type of the node, set by semantic analysis (UNKNOWN until analyzed)
+    DataType value_type;
     // Union to hold the specific data for each node type
     union {
         ASTProgram program;

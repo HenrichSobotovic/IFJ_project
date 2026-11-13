@@ -52,6 +52,7 @@ ASTNode *create_program_node(ASTNode *declarations) {
     // Initialize next pointer to NULL,
     // calloc already sets it to zero, but this is explicit for clarity
     // it is the same in every other node creation function below
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -73,6 +74,7 @@ ASTNode *create_function_def_node(char *name, ASTNode *param_lists, DataType ret
     node->data.function_def.return_type_declared = return_type_declared;
     node->data.function_def.is_main = is_main;
     node->data.function_def.extension_receiver = extension_receiver;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -85,6 +87,7 @@ ASTNode *create_return_node(ASTNode *expression) {
 
     node->type = AST_RETURN;
     node->data.return_stmt.expression = expression;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -101,6 +104,7 @@ ASTNode *create_var_def_node(char *name, bool is_mutable, DataType explicit_type
     node->data.var_def.is_mutable = is_mutable;
     node->data.var_def.explicit_type = explicit_type;
     node->data.var_def.expression = expression;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -114,6 +118,7 @@ ASTNode *create_var_assign_node(char *name, ASTNode *expression) {
     node->type = AST_VAR_ASSIGN;
     node->data.var_assign.name = duplicate_string(name);
     node->data.var_assign.expression = expression;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -128,6 +133,7 @@ ASTNode *create_if_node(ASTNode *condition, ASTNode *then_block, ASTNode *else_b
     node->data.if_statement.condition = condition;
     node->data.if_statement.then_block = then_block;
     node->data.if_statement.else_block = else_block;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -141,6 +147,7 @@ ASTNode *create_while_node(ASTNode *condition, ASTNode *body) {
     node->type = AST_WHILE_LOOP;
     node->data.while_loop.condition = condition;
     node->data.while_loop.body = body;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -160,6 +167,7 @@ ASTNode *create_for_loop_node(char *iterator_name, ASTNode *from, ASTNode *to_or
     node->data.for_loop.step = step;
     node->data.for_loop.guards = guards;
     node->data.for_loop.body = body;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -172,6 +180,7 @@ ASTNode *create_block_node(ASTNode *statements) {
 
     node->type = AST_BLOCK;
     node->data.block.statements = statements;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -186,6 +195,7 @@ ASTNode *create_binary_op_node(TokenType op, ASTNode *left, ASTNode *right) {
     node->data.binary_op.op = op;
     node->data.binary_op.left = left;
     node->data.binary_op.right = right;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -199,6 +209,7 @@ ASTNode *create_unary_op_node(TokenType op, ASTNode *operand) {
     node->type = AST_UNARY_OP;
     node->data.unary_op.op = op;
     node->data.unary_op.operand = operand;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -211,6 +222,7 @@ ASTNode *create_int_literal_node(int value) {
 
     node->type = AST_LITERAL_INT;
     node->data.int_val = value;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -223,6 +235,7 @@ ASTNode *create_double_literal_node(double value) {
 
     node->type = AST_LITERAL_DOUBLE;
     node->data.double_val = value;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -235,6 +248,7 @@ ASTNode *create_string_literal_node(char *value) {
 
     node->type = AST_LITERAL_STRING;
     node->data.string_val = duplicate_string(value);
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -247,6 +261,7 @@ ASTNode *create_boolean_literal_node(bool value) {
 
     node->type = AST_LITERAL_BOOLEAN;
     node->data.boolean_val = value;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -258,9 +273,11 @@ ASTNode *create_unit_literal_node(void) {
     }
 
     node->type = AST_LITERAL_UNIT;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
+
 ASTNode *create_identifier_node(char *name) {
     ASTNode *node = calloc(1, sizeof(*node));
     if (node == NULL) {
@@ -269,6 +286,7 @@ ASTNode *create_identifier_node(char *name) {
 
     node->type = AST_IDENTIFIER;
     node->data.identifier.name = duplicate_string(name);
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -282,6 +300,7 @@ ASTNode *create_func_call_node(char *name, ASTNode *arg_lists) {
     node->type = AST_FUNC_CALL;
     node->data.func_call.name = duplicate_string(name);
     node->data.func_call.arg_lists = arg_lists;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -296,6 +315,7 @@ ASTNode *create_member_access_node(ASTNode *object, char *member_name, ASTNode *
     node->data.member_access.object = object;
     node->data.member_access.member_name = duplicate_string(member_name);
     node->data.member_access.arg_lists = arg_lists;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -308,6 +328,7 @@ ASTNode *create_param_list_node(ASTNode *parameters) {
 
     node->type = AST_PARAM_LIST;
     node->data.param_list.parameters = parameters;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -320,6 +341,7 @@ ASTNode *create_arg_list_node(ASTNode *arguments) {
 
     node->type = AST_ARG_LIST;
     node->data.arg_list.arguments = arguments;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -332,6 +354,7 @@ ASTNode *create_interpolated_string_node(ASTNode *parts) {
 
     node->type = AST_INTERPOLATED_STRING;
     node->data.interpolated_string.parts = parts;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
@@ -345,6 +368,7 @@ ASTNode *create_parameter_node(char *name, DataType type) {
     node->type = AST_PARAMETER;
     node->data.parameter.name = duplicate_string(name);
     node->data.parameter.type = type;
+    node->value_type = UNKNOWN;
     node->next = NULL;
     return node;
 }
