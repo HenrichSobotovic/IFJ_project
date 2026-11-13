@@ -15,9 +15,9 @@ typedef struct CodeGenContext {
     size_t label_counter;
     size_t temp_counter;
 } CodeGenContext;
-void cg_gen_function(CodeGenContext *context, ASTNode *function_node);
-void cg_gen_statement(CodeGenContext *context, ASTNode *statement_node);
+void gen_function(CodeGenContext *context, ASTNode *function_node);
+void gen_statement(CodeGenContext *context, ASTNode *statement_node);
 
-void cg_gen_expression(CodeGenContext *context, ASTNode *expression_node);
+char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 
 #endif  //  CODEGEN_INTERNAL_H
