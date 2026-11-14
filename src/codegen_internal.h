@@ -133,6 +133,11 @@ const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *n
 
 size_t cg_next_label(CodeGenContext *context);
 
+/**
+ * @brief ends the compilation with internal error 99 if the pointer is NULL.
+ */
+void not_null_check(const void *ptr);
+
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 
 #endif  //  CODEGEN_INTERNAL_H

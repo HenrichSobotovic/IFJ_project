@@ -41,6 +41,68 @@ static void gen_move(CodeGenContext *context, const char *target, DataType targe
     }
 }
 
+void not_null_check(const void *ptr) {
+    if (ptr == NULL) {
+        print_error(ERR_INTERNAL);
+    }
+}
+
+/**
+ * @brief generates the expression and checks that the operand was created.
+ * @return allocated operand with the result.
+ */
+static char *checked_expression(CodeGenContext *context, ASTNode *expression_node) {
+    char *value = gen_expression(context, expression_node);
+    not_null_check(value);
+    return value;
+}
+
+/**
+ * @brief generates a statement or block in its own scope.
+ */
+static void scoped_statement(CodeGenContext *context, ASTNode *statement_node) {
+    cg_scope_push(context);
+    gen_statement(context, statement_node);
+    cg_scope_pop(context);
+}
+
+/**
+ * @brief copies the operand into a new temporary so it is read only once.
+ * @return allocated temporary name.
+ */
+static char *copy_to_temp(CodeGenContext *context, char *value) {
+    char *tmp = cg_new_temp(context);
+    not_null_check(tmp);
+    cg_printf(context, "MOVE %s %s\n", tmp, value);
+    free(value);
+    return tmp;
+}
+
+/**
+ * @brief emits the for-loop end test, jumps to $for_end_<id> when the loop is over.
+ */
+static void for_end_check(CodeGenContext *context, size_t id, const char *iterator, const char *end,
+                          bool is_until, bool descending, const char *result) {
+    const char *relation;
+
+    if (descending != is_until) {
+        relation = "LT";
+    } else {
+        relation = "GT";
+    }
+
+    const char *exit_when;
+
+    if (is_until) {
+        exit_when = "false";
+    } else {
+        exit_when = "true";
+    }
+
+    cg_printf(context, "%s %s %s %s\n", relation, result, iterator, end);
+    cg_printf(context, "JUMPIFEQ $for_end_%zu %s bool@%s\n", id, result, exit_when);
+}
+
 void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
     switch (statement_node->type) {
         case AST_BLOCK: {
@@ -57,12 +119,7 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
 
             if (strcmp(call->name, "print") == 0) {
                 ASTNode *argument = call->arg_lists->data.arg_list.arguments;
-                char *value = gen_expression(context, argument);
-
-                if (value == NULL) {
-                    print_error(ERR_INTERNAL);
-                    return;
-                }
+                char *value = checked_expression(context, argument);
 
                 cg_printf(context, "WRITE %s\n", value);
                 free(value);
@@ -70,39 +127,137 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
             break;
         }
         case AST_VAR_DEF: {
-            char *value = gen_expression(context, statement_node->data.var_def.expression);
+            const ASTVarDef *var_def = &statement_node->data.var_def;
+            char *value = checked_expression(context, var_def->expression);
 
-            if (value == NULL) {
-                print_error(ERR_INTERNAL);
-                return;
-            }
-
-            const char *target =
-                cg_bind_var(context, statement_node->data.var_def.name, statement_node->value_type);
+            const char *target = cg_bind_var(context, var_def->name, statement_node->value_type);
             gen_move(context, target, statement_node->value_type, value,
-                     statement_node->data.var_def.expression->value_type);
+                     var_def->expression->value_type);
             free(value);
             break;
         }
         case AST_VAR_ASSIGN: {
-            char *value = gen_expression(context, statement_node->data.var_assign.expression);
+            const ASTVarAssign *var_assign = &statement_node->data.var_assign;
+            char *value = checked_expression(context, var_assign->expression);
 
-            if (value == NULL) {
-                print_error(ERR_INTERNAL);
-                return;
-            }
+            const CodeGenBinding *bind = cg_lookup_var(context, var_assign->name);
 
-            const CodeGenBinding *bind =
-                cg_lookup_var(context, statement_node->data.var_assign.name);
-
-            if (bind == NULL) {
-                print_error(ERR_INTERNAL);
-                return;
-            }
+            not_null_check(bind);
 
             gen_move(context, bind->frame_name, bind->type, value,
-                     statement_node->data.var_assign.expression->value_type);
+                     var_assign->expression->value_type);
             free(value);
+            break;
+        }
+        case AST_IF_STATEMENT: {
+            const ASTIfStatement *if_statement = &statement_node->data.if_statement;
+            size_t id = cg_next_label(context);
+            char *value = checked_expression(context, if_statement->condition);
+
+            cg_printf(context, "JUMPIFEQ $if_else_%zu %s bool@false\n", id, value);
+            free(value);
+
+            scoped_statement(context, if_statement->then_block);
+
+            cg_printf(context, "JUMP $if_end_%zu\n", id);
+            cg_printf(context, "LABEL $if_else_%zu\n", id);
+
+            if (if_statement->else_block != NULL) {
+                scoped_statement(context, if_statement->else_block);
+            }
+
+            cg_printf(context, "LABEL $if_end_%zu\n", id);
+            break;
+        }
+        case AST_WHILE_LOOP: {
+            const ASTWhileLoop *while_loop = &statement_node->data.while_loop;
+            size_t id = cg_next_label(context);
+
+            cg_printf(context, "LABEL $while_cond_%zu\n", id);
+
+            char *value = checked_expression(context, while_loop->condition);
+
+            cg_printf(context, "JUMPIFEQ $while_end_%zu %s bool@false\n", id, value);
+            free(value);
+
+            scoped_statement(context, while_loop->body);
+
+            cg_printf(context, "JUMP $while_cond_%zu\n", id);
+            cg_printf(context, "LABEL $while_end_%zu\n", id);
+            break;
+        }
+        case AST_FOR_LOOP: {
+            const ASTForLoop *for_loop = &statement_node->data.for_loop;
+            size_t id = cg_next_label(context);
+
+            char *value_from = checked_expression(context, for_loop->from);
+            char *value_to_or_until =
+                copy_to_temp(context, checked_expression(context, for_loop->to_or_until));
+            char *value_step = NULL;
+            char *descending = NULL;
+
+            if (for_loop->step != NULL) {
+                value_step = copy_to_temp(context, checked_expression(context, for_loop->step));
+                cg_printf(context, "JUMPIFNEQ $for_ok_%zu %s int@0\n", id, value_step);
+                cg_printf(context, "EXIT int@40\n");
+                cg_printf(context, "LABEL $for_ok_%zu\n", id);
+
+                descending = cg_new_temp(context);
+                not_null_check(descending);
+                cg_printf(context, "LT %s %s int@0\n", descending, value_step);
+            }
+
+            cg_scope_push(context);
+            const char *iterator = cg_bind_var(context, for_loop->iterator_name, INT);
+            not_null_check(iterator);
+            cg_printf(context, "MOVE %s %s\n", iterator, value_from);
+            free(value_from);
+
+            char *finished = cg_new_temp(context);
+            not_null_check(finished);
+
+            cg_printf(context, "LABEL $for_cond_%zu\n", id);
+
+            if (descending != NULL) {
+                cg_printf(context, "JUMPIFEQ $for_down_%zu %s bool@true\n", id, descending);
+            }
+
+            for_end_check(context, id, iterator, value_to_or_until, for_loop->is_until, false,
+                          finished);
+
+            if (descending != NULL) {
+                cg_printf(context, "JUMP $for_body_%zu\n", id);
+                cg_printf(context, "LABEL $for_down_%zu\n", id);
+                for_end_check(context, id, iterator, value_to_or_until, for_loop->is_until, true,
+                              finished);
+            }
+
+            cg_printf(context, "LABEL $for_body_%zu\n", id);
+
+            for (ASTNode *guard = for_loop->guards; guard != NULL; guard = guard->next) {
+                char *value = checked_expression(context, guard);
+                cg_printf(context, "JUMPIFEQ $for_step_%zu %s bool@false\n", id, value);
+                free(value);
+            }
+
+            scoped_statement(context, for_loop->body);
+
+            cg_printf(context, "LABEL $for_step_%zu\n", id);
+
+            if (value_step != NULL) {
+                cg_printf(context, "ADD %s %s %s\n", iterator, iterator, value_step);
+            } else {
+                cg_printf(context, "ADD %s %s int@1\n", iterator, iterator);
+            }
+
+            cg_printf(context, "JUMP $for_cond_%zu\n", id);
+            cg_printf(context, "LABEL $for_end_%zu\n", id);
+            cg_scope_pop(context);
+
+            free(value_to_or_until);
+            free(value_step);
+            free(descending);
+            free(finished);
             break;
         }
         default:
