@@ -254,8 +254,11 @@ const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *n
             }
         }
     }
-    print_error(ERR_INTERNAL);
     return NULL;
+}
+
+size_t cg_next_label(CodeGenContext *context) {
+    return ++context->label_counter;
 }
 
 void generate_code(ASTNode *program, FILE *out, SymTable *global_scopes, ScopeStack *scope_stack) {

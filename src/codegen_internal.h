@@ -123,20 +123,15 @@ void cg_scope_pop(CodeGenContext *context);
  * and registers it for DEFVAR.
  * @return frame name of the variable, owned by the scope, the caller must not free it.
  */
-const char *cg_bind_var(CodeGenContext *context, const char *name, DataType typ);
+const char *cg_bind_var(CodeGenContext *context, const char *name, DataType type);
 
 /**
  * @brief finds the variable by its source name, from the current scope to the outer ones.
  * @return binding with the frame name and type of the variable.
  */
 const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *name);
-void gen_function(CodeGenContext *context, ASTNode *function_node);
-void gen_statement(CodeGenContext *context, ASTNode *statement_node);
 
-void cg_printf(CodeGenContext *context, const char *fmt, ...);
-char *cg_new_temp(CodeGenContext *context);
 size_t cg_next_label(CodeGenContext *context);
-const char *cg_lookup_var(const CodeGenContext *context, const char *name, DataType *out_type);
 
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 

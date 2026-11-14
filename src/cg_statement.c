@@ -94,6 +94,12 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
 
             const CodeGenBinding *bind =
                 cg_lookup_var(context, statement_node->data.var_assign.name);
+
+            if (bind == NULL) {
+                print_error(ERR_INTERNAL);
+                return;
+            }
+
             gen_move(context, bind->frame_name, bind->type, value,
                      statement_node->data.var_assign.expression->value_type);
             free(value);
