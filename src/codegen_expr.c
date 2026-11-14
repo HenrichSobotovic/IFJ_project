@@ -133,10 +133,9 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
         // TODO :UNIT literal
         case AST_IDENTIFIER: {
             const char *name = expression_node->data.identifier.name;
-            DataType type = UNKNOWN;
-            const char *lf_name = cg_lookup_var(context, name, &type);
-            if (lf_name != NULL) {
-                return alloc_string(lf_name);
+            const CodeGenBinding *bind = cg_lookup_var(context, name);
+            if (bind != NULL) {
+                return alloc_string(bind->frame_name);
             }
             // parameterless function call
             char *dst = cg_new_temp(context);

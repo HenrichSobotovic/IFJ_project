@@ -10,20 +10,128 @@
 #include "codegen.h"
 #include "symtable.h"
 
+/**
+ * @brief dynamic string, the body of a function is generated into it before output.
+ */
+typedef struct CodeGenBuffer {
+    char *data;       // owned, always ends with '\0'
+    size_t length;    // number of chars without '\0'
+    size_t capacity;  // allocated size of data
+} CodeGenBuffer;
+
+/**
+ * @brief list of all variables of one function, they are emitted as DEFVAR at its start.
+ */
+typedef struct CodeGenDefvarList {
+    char **names;  // owned strings
+    size_t count;
+    size_t capacity;
+} CodeGenDefvarList;
+
+/**
+ * @brief one variable in a scope
+ */
+typedef struct CodeGenBinding {
+    const char *source_name;
+    char *frame_name;
+    DataType type;
+    struct CodeGenBinding *next;
+} CodeGenBinding;
+
+/**
+ * @brief one block scope, scopes are linked from inner to outer.
+ */
+typedef struct CodeGenScope {
+    CodeGenBinding *bindings;     // owned list
+    size_t id;                    // unique number
+    struct CodeGenScope *parent;  // outer scope
+} CodeGenScope;
+
 typedef struct CodeGenContext {
     FILE *out;
     ScopeStack *scope_stack;
     size_t label_counter;
     size_t temp_counter;
+    size_t scope_counter;
+    CodeGenBuffer body;
+    CodeGenDefvarList defvars;
+    CodeGenScope *scope;
+    const ASTNode *current_function;
 } CodeGenContext;
+
+/**
+ * @brief generates the code of one function definition.
+ * The body is generated into the buffer first, then the function is emitted with all
+ * DEFVARs at its start, so no variable is defined twice inside a loop.
+ */
 void gen_function(CodeGenContext *context, ASTNode *function_node);
+
+/**
+ * @brief generates the code of one statement into the body buffer of the current function.
+ */
 void gen_statement(CodeGenContext *context, ASTNode *statement_node);
 
-void cg_printf(CodeGenContext *context, const char *fmt, ...);
+/**
+ * @brief clears the buffer content, but keeps the allocated memory for reuse.
+ */
+void cg_buffer_clear(CodeGenBuffer *buffer);
+
+/**
+ * @brief frees the memory of the buffer and resets it to the empty state.
+ */
+void cg_buffer_free(CodeGenBuffer *buffer);
+
+/**
+ * @brief formats text like printf and appends it to the body of the current function.
+ */
+void cg_printf(CodeGenContext *context, const char *format, ...);
+
+/**
+ * @brief adds a copy of the variable name to the DEFVAR list of the current function.
+ */
+void cg_defvar_add(CodeGenContext *context, const char *name);
+
+/**
+ * @brief creates a new temporary variable LF@%tN and registers it for DEFVAR.
+ * @return allocated name of the variable.
+ */
 char *cg_new_temp(CodeGenContext *context);
+
+/**
+ * @brief frees all names in the DEFVAR list, but keeps the array for reuse.
+ */
+void cg_defvars_clear(CodeGenDefvarList *list);
+
+/**
+ * @brief frees the DEFVAR list including all names and resets it to the empty state.
+ */
+void cg_defvars_free(CodeGenDefvarList *list);
+
+/**
+ * @brief opens a new block scope with a unique id, the current scope becomes its parent.
+ */
+void cg_scope_push(CodeGenContext *context);
+
+/**
+ * @brief closes the current scope, frees all its bindings and returns to the parent scope.
+ * DEFVAR names stay in the DEFVAR list, the variables only stop being visible by name.
+ */
+void cg_scope_pop(CodeGenContext *context);
+
+/**
+ * @brief declares a variable in the current scope under the mangled name LF@v$<id>_<name>
+ * and registers it for DEFVAR.
+ * @return frame name of the variable, owned by the scope, the caller must not free it.
+ */
+const char *cg_bind_var(CodeGenContext *context, const char *name, DataType type);
+
+/**
+ * @brief finds the variable by its source name, from the current scope to the outer ones.
+ * @return binding with the frame name and type of the variable.
+ */
+const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *name);
+
 size_t cg_next_label(CodeGenContext *context);
-const char *cg_lookup_var(const CodeGenContext *context, const char *name, DataType *out_type);
-DataType cg_expr_type(const CodeGenContext *context, const ASTNode *expr);
 
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 
