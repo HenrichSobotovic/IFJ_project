@@ -1,5 +1,6 @@
 #ifndef CODEGEN_INTERNAL_H
 #define CODEGEN_INTERNAL_H
+#define CG_OPERAND_BUFFER_SIZE 64
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -15,9 +16,15 @@ typedef struct CodeGenContext {
     size_t label_counter;
     size_t temp_counter;
 } CodeGenContext;
-void cg_gen_function(CodeGenContext *context, ASTNode *function_node);
-void cg_gen_statement(CodeGenContext *context, ASTNode *statement_node);
+void gen_function(CodeGenContext *context, ASTNode *function_node);
+void gen_statement(CodeGenContext *context, ASTNode *statement_node);
 
-void cg_gen_expression(CodeGenContext *context, ASTNode *expression_node);
+void cg_printf(CodeGenContext *context, const char *fmt, ...);
+char *cg_new_temp(CodeGenContext *context);
+size_t cg_next_label(CodeGenContext *context);
+const char *cg_lookup_var(const CodeGenContext *context, const char *name, DataType *out_type);
+DataType cg_expr_type(const CodeGenContext *context, const ASTNode *expr);
+
+char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 
 #endif  //  CODEGEN_INTERNAL_H
