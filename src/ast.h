@@ -214,6 +214,7 @@ typedef struct {
  */
 struct ASTNode {
     ASTNodeType type;
+    DataType value_type;
     // Union to hold the specific data for each node type
     union {
         ASTProgram program;

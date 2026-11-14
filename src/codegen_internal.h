@@ -1,5 +1,6 @@
 #ifndef CODEGEN_INTERNAL_H
 #define CODEGEN_INTERNAL_H
+#define CG_OPERAND_BUFFER_SIZE 64
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -129,6 +130,13 @@ const char *cg_bind_var(CodeGenContext *context, const char *name, DataType typ)
  * @return binding with the frame name and type of the variable.
  */
 const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *name);
+void gen_function(CodeGenContext *context, ASTNode *function_node);
+void gen_statement(CodeGenContext *context, ASTNode *statement_node);
+
+void cg_printf(CodeGenContext *context, const char *fmt, ...);
+char *cg_new_temp(CodeGenContext *context);
+size_t cg_next_label(CodeGenContext *context);
+const char *cg_lookup_var(const CodeGenContext *context, const char *name, DataType *out_type);
 
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 

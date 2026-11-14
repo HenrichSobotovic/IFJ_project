@@ -1,0 +1,257 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "codegen_internal.h"
+#include "error.h"
+
+static char *alloc_string(const char *str) {
+    if (str == NULL) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+    size_t len = strlen(str) + 1;
+    char *copy = malloc(len);
+    if (copy == NULL) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+    memcpy(copy, str, len);
+    return copy;
+}
+
+static char *format_string_literal(const char *str) {
+    if (str == NULL) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+    size_t len = strlen(str);
+    char *formatted = malloc(7 + len * 4 + 1);  // worst case string@+/xyz*len+\0
+    if (formatted == NULL) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+
+    memcpy(formatted, "string@", 7);
+    size_t pos = 7;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)str[i];
+        if (c <= 32 || c == '#' || c == '\\') {
+            pos += snprintf(formatted + pos, 5, "\\%03u", (unsigned)c);  // rewrite using ascii
+        } else {
+            formatted[pos++] = c;
+        }
+    }
+    formatted[pos] = '\0';
+    return formatted;
+}
+static char *gen_short_circuit(CodeGenContext *context, TokenType op, ASTNode *left_node,
+                               ASTNode *right_node) {
+    const char *skip_val =
+        (op == TOKEN_AND) ? "bool@false" : "bool@true";  // if op is and and the left side is false
+                                                         // automatically turn false similar for or
+    size_t id = cg_next_label(context);
+    char *dst = cg_new_temp(context);
+
+    char *left = gen_expression(context, left_node);
+    cg_printf(context, "MOVE %s %s\n", dst, skip_val);
+    cg_printf(context, "JUMPIFEQ $sc_end_%zu %s %s\n", id, left, skip_val);
+    free(left);
+
+    char *right = gen_expression(context, right_node);
+    cg_printf(context, "MOVE %s %s\n", dst, right);
+    free(right);
+
+    cg_printf(context, "LABEL $sc_end_%zu\n", id);
+    return dst;
+}
+static char *promote_if_needed(CodeGenContext *context, char *val, DataType actual,
+                               DataType expected) {
+    if (actual == INT && expected == DOUBLE) {
+        char *tmp = cg_new_temp(context);
+        cg_printf(context, "INT2FLOAT %s %s\n", tmp, val);
+        free(val);
+        return tmp;
+    }
+    return val;
+}
+static void gen_int_div(CodeGenContext *context, const char *dst, const char *left,
+                        const char *right) {
+    size_t id = cg_next_label(context);
+    char *neg_l = cg_new_temp(context);
+    char *neg_r = cg_new_temp(context);
+    char *abs_l = cg_new_temp(context);
+    char *abs_r = cg_new_temp(context);
+
+    // abs(left)
+    cg_printf(context, "LT %s %s int@0\n", neg_l, left);
+    cg_printf(context, "MOVE %s %s\n", abs_l, left);
+    cg_printf(context, "JUMPIFNEQ $div_l_pos_%zu %s bool@true\n", id, neg_l);
+    cg_printf(context, "SUB %s int@0 %s\n", abs_l, left);
+    cg_printf(context, "LABEL $div_l_pos_%zu\n", id);
+
+    // abs(right)
+    cg_printf(context, "LT %s %s int@0\n", neg_r, right);
+    cg_printf(context, "MOVE %s %s\n", abs_r, right);
+    cg_printf(context, "JUMPIFNEQ $div_r_pos_%zu %s bool@true\n", id, neg_r);
+    cg_printf(context, "SUB %s int@0 %s\n", abs_r, right);
+    cg_printf(context, "LABEL $div_r_pos_%zu\n", id);
+
+    cg_printf(context, "IDIV %s %s %s\n", dst, abs_l, abs_r);
+
+    // switch sign if neq
+    cg_printf(context, "JUMPIFEQ $div_end_%zu %s %s\n", id, neg_l, neg_r);
+    cg_printf(context, "SUB %s int@0 %s\n", dst, dst);
+    cg_printf(context, "LABEL $div_end_%zu\n", id);
+
+    free(neg_l);
+    free(neg_r);
+    free(abs_l);
+    free(abs_r);
+}
+char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
+    char buff[CG_OPERAND_BUFFER_SIZE];
+    if (expression_node == NULL) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+    switch (expression_node->type) {
+        case AST_LITERAL_INT: {
+            snprintf(buff, sizeof(buff), "int@%d", expression_node->data.int_val);
+            return alloc_string(buff);
+        }
+        case AST_LITERAL_DOUBLE: {
+            snprintf(buff, sizeof(buff), "float@%a", expression_node->data.double_val);
+            return alloc_string(buff);
+        }
+        case AST_LITERAL_STRING: {
+            return format_string_literal(expression_node->data.string_val);
+        }
+        case AST_LITERAL_BOOLEAN: {
+            return alloc_string(expression_node->data.boolean_val ? "bool@true" : "bool@false");
+        }
+        // TODO :UNIT literal
+        case AST_IDENTIFIER: {
+            const char *name = expression_node->data.identifier.name;
+            DataType type = UNKNOWN;
+            const char *lf_name = cg_lookup_var(context, name, &type);
+            if (lf_name != NULL) {
+                return alloc_string(lf_name);
+            }
+            // parameterless function call
+            char *dst = cg_new_temp(context);
+            cg_printf(context, "CREATEFRAME\n");
+            cg_printf(context, "CALL $fn_%s\n", name);
+            cg_printf(context, "MOVE %s TF@%%retval\n", dst);
+            return dst;
+        }
+        case AST_UNARY_OP: {
+            TokenType op = expression_node->data.unary_op.op;
+            char *operand = gen_expression(context, expression_node->data.unary_op.operand);
+            if (op == TOKEN_PLUS) {
+                return operand;
+            } else if (op == TOKEN_MINUS) {
+                DataType type = expression_node->data.unary_op.operand->value_type;
+                char *dst = cg_new_temp(context);
+                if (type == INT) {
+                    cg_printf(context, "SUB %s int@0 %s\n", dst, operand);
+                }
+                if (type == DOUBLE) {
+                    cg_printf(context, "SUB %s float@0x0p+0 %s\n", dst, operand);
+                }
+                free(operand);
+                return dst;
+            } else if (op == TOKEN_NOT) {
+                DataType type = expression_node->data.unary_op.operand->value_type;
+                char *dst = cg_new_temp(context);
+                if (type == BOOLEAN) {
+                    cg_printf(context, "NOT %s %s\n", dst, operand);
+                }
+                free(operand);
+                return dst;
+            } else {
+                print_error(ERR_INTERNAL);
+                return NULL;
+            }
+        }
+        case AST_BINARY_OP: {
+            if (expression_node->data.binary_op.op == TOKEN_AND ||
+                expression_node->data.binary_op.op == TOKEN_OR) {
+                return gen_short_circuit(context, expression_node->data.binary_op.op,
+                                         expression_node->data.binary_op.left,
+                                         expression_node->data.binary_op.right);
+            }
+            char *left = gen_expression(context, expression_node->data.binary_op.left);
+            char *right = gen_expression(context, expression_node->data.binary_op.right);
+            DataType lt = expression_node->data.binary_op.left->value_type;
+            DataType rt = expression_node->data.binary_op.right->value_type;
+            char *dst = cg_new_temp(context);
+
+            if (expression_node->data.binary_op.op == TOKEN_PLUS && lt == STRING) {
+                cg_printf(context, "CONCAT %s %s %s\n", dst, left, right);
+                free(left);
+                free(right);
+                return dst;
+            }
+            bool is_double = (lt == DOUBLE || rt == DOUBLE);
+            if (is_double) {
+                left = promote_if_needed(context, left, lt, DOUBLE);
+                right = promote_if_needed(context, right, rt, DOUBLE);
+            }
+            switch (expression_node->data.binary_op.op) {
+                case TOKEN_PLUS:
+                    cg_printf(context, "ADD %s %s %s\n", dst, left, right);
+                    break;
+                case TOKEN_MINUS:
+                    cg_printf(context, "SUB %s %s %s\n", dst, left, right);
+                    break;
+                case TOKEN_MUL:
+                    cg_printf(context, "MUL %s %s %s\n", dst, left, right);
+                    break;
+                case TOKEN_DIV:
+                    if (is_double) {
+                        cg_printf(context, "DIV %s %s %s\n", dst, left, right);
+                    } else {
+                        gen_int_div(context, dst, left, right);
+                    }
+                    break;
+                case TOKEN_LT:
+                    cg_printf(context, "LT %s %s %s\n", dst, left, right);
+                    break;
+                case TOKEN_GT:
+                    cg_printf(context, "GT %s %s %s\n", dst, left, right);
+                    break;
+                case TOKEN_EQ:
+                    cg_printf(context, "EQ %s %s %s\n", dst, left, right);
+                    break;
+                case TOKEN_NEQ:
+                case TOKEN_LTE:
+                case TOKEN_GTE: {
+                    const char *base_op;
+                    if (expression_node->data.binary_op.op == TOKEN_NEQ) {
+                        base_op = "EQ";
+                    } else if (expression_node->data.binary_op.op == TOKEN_LTE) {
+                        base_op = "GT";
+                    } else {
+                        base_op = "LT";
+                    }
+                    char *cmp = cg_new_temp(context);
+                    cg_printf(context, "%s %s %s %s\n", base_op, cmp, left, right);
+                    cg_printf(context, "NOT %s %s\n", dst, cmp);
+                    free(cmp);
+                    break;
+                }
+                default:
+                    print_error(ERR_INTERNAL);
+                    break;
+            }
+            free(left);
+            free(right);
+            return dst;
+        }
+        default:
+            print_error(ERR_INTERNAL);
+            return NULL;
+    }
+    return NULL;
+}
