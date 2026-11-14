@@ -58,7 +58,16 @@ typedef struct CodeGenContext {
     const ASTNode *current_function;
 } CodeGenContext;
 
+/**
+ * @brief generates the code of one function definition.
+ * The body is generated into the buffer first, then the function is emitted with all
+ * DEFVARs at its start, so no variable is defined twice inside a loop.
+ */
 void gen_function(CodeGenContext *context, ASTNode *function_node);
+
+/**
+ * @brief generates the code of one statement into the body buffer of the current function.
+ */
 void gen_statement(CodeGenContext *context, ASTNode *statement_node);
 
 /**
@@ -96,6 +105,30 @@ void cg_defvars_clear(CodeGenDefvarList *list);
  * @brief frees the DEFVAR list including all names and resets it to the empty state.
  */
 void cg_defvars_free(CodeGenDefvarList *list);
+
+/**
+ * @brief opens a new block scope with a unique id, the current scope becomes its parent.
+ */
+void cg_scope_push(CodeGenContext *context);
+
+/**
+ * @brief closes the current scope, frees all its bindings and returns to the parent scope.
+ * DEFVAR names stay in the DEFVAR list, the variables only stop being visible by name.
+ */
+void cg_scope_pop(CodeGenContext *context);
+
+/**
+ * @brief declares a variable in the current scope under the mangled name LF@v$<id>_<name>
+ * and registers it for DEFVAR.
+ * @return frame name of the variable, owned by the scope, the caller must not free it.
+ */
+const char *cg_bind_var(CodeGenContext *context, const char *name, DataType typ);
+
+/**
+ * @brief finds the variable by its source name, from the current scope to the outer ones.
+ * @return binding with the frame name and type of the variable.
+ */
+const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *name);
 
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 

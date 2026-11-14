@@ -202,6 +202,62 @@ void cg_defvars_free(CodeGenDefvarList *list) {
     list->capacity = 0;
 }
 
+void cg_scope_push(CodeGenContext *context) {
+    CodeGenScope *new_scope = malloc(sizeof(CodeGenScope));
+
+    if (new_scope == NULL) {
+        print_error(ERR_INTERNAL);
+        return;
+    }
+
+    new_scope->id = ++context->scope_counter;
+    new_scope->bindings = NULL;
+    new_scope->parent = context->scope;
+    context->scope = new_scope;
+}
+
+void cg_scope_pop(CodeGenContext *context) {
+    CodeGenScope *scope = context->scope;
+    while (scope->bindings != NULL) {
+        CodeGenBinding *next_bind = scope->bindings->next;
+        free(scope->bindings->frame_name);
+        free(scope->bindings);
+        scope->bindings = next_bind;
+    }
+    context->scope = scope->parent;
+    free(scope);
+}
+
+const char *cg_bind_var(CodeGenContext *context, const char *name, DataType type) {
+    char *frame_name = cg_format("LF@v$%zu_%s", context->scope->id, name);
+    cg_defvar_add(context, frame_name);
+    CodeGenBinding *new_binding = malloc(sizeof(CodeGenBinding));
+
+    if (new_binding == NULL) {
+        print_error(ERR_INTERNAL);
+        return NULL;
+    }
+
+    new_binding->source_name = name;
+    new_binding->frame_name = frame_name;
+    new_binding->type = type;
+    new_binding->next = context->scope->bindings;
+    context->scope->bindings = new_binding;
+    return frame_name;
+}
+
+const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *name) {
+    for (const CodeGenScope *scope = context->scope; scope != NULL; scope = scope->parent) {
+        for (const CodeGenBinding *bind = scope->bindings; bind != NULL; bind = bind->next) {
+            if (strcmp(bind->source_name, name) == 0) {
+                return bind;
+            }
+        }
+    }
+    print_error(ERR_INTERNAL);
+    return NULL;
+}
+
 void generate_code(ASTNode *program, FILE *out, SymTable *global_scopes, ScopeStack *scope_stack) {
     (void)global_scopes;
 
@@ -228,4 +284,6 @@ void generate_code(ASTNode *program, FILE *out, SymTable *global_scopes, ScopeSt
 
     CodeGenContext context = {.out = out, .scope_stack = scope_stack};
     gen_all_functions(&context, program);
+    cg_buffer_free(&context.body);
+    cg_defvars_free(&context.defvars);
 }
