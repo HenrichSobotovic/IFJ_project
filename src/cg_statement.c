@@ -14,17 +14,54 @@
 #include "error.h"
 
 /**
- * @brief prints the label of the function without the end of line.
- * A normal function has the label fn$name, an extension method ext$Type$name.
+ * @brief creates the label of the function.
+ * A normal function has the label $fn_name, an extension method $ext_Type$name.
+ * @return allocated label.
  */
-static void print_function_label(FILE *out, const ASTNode *function) {
-    const ASTNode *receiver = function->data.function_def.extension_receiver;
+static char *create_function_label(const ASTFunctionDef *function) {
+    const ASTNode *receiver = function->extension_receiver;
+    char *label;
 
     if (receiver == NULL) {
-        fprintf(out, "$fn_%s", function->data.function_def.name);
+        label = cg_format("$fn_%s", function->name);
     } else {
-        fprintf(out, "$ext_%s$%s", datatype_name(receiver->data.parameter.type),
-                function->data.function_def.name);
+        label =
+            cg_format("$ext_%s$%s", datatype_name(receiver->data.parameter.type), function->name);
+    }
+
+    not_null_check(label);
+    return label;
+}
+
+/**
+ * @brief binds the parameter as a local variable and copies its value from the source.
+ */
+static void bind_parameter(CodeGenContext *context, const ASTNode *parameter, const char *source) {
+    const ASTParameter *param = &parameter->data.parameter;
+    const char *target = cg_bind_var(context, param->name, param->type);
+    not_null_check(target);
+    cg_printf(context, "MOVE %s %s\n", target, source);
+}
+
+/**
+ * @brief binds the receiver and all parameters of the function.
+ */
+static void bind_parameters(CodeGenContext *context, const ASTFunctionDef *function) {
+    if (function->extension_receiver != NULL) {
+        bind_parameter(context, function->extension_receiver, "LF@%receiver");
+    }
+
+    size_t idx = 0;
+
+    for (const ASTNode *list = function->param_lists; list != NULL; list = list->next) {
+        for (const ASTNode *parameter = list->data.param_list.parameters; parameter != NULL;
+             parameter = parameter->next) {
+            char *source = cg_format("LF@%%arg%zu", idx);
+            not_null_check(source);
+            bind_parameter(context, parameter, source);
+            free(source);
+            idx++;
+        }
     }
 }
 
@@ -101,6 +138,75 @@ static void for_end_check(CodeGenContext *context, size_t id, const char *iterat
 
     cg_printf(context, "%s %s %s %s\n", relation, result, iterator, end);
     cg_printf(context, "JUMPIFEQ $for_end_%zu %s bool@%s\n", id, result, exit_when);
+}
+
+/**
+ * @brief stores the returned value into LF@%retval.
+ * In a Unit function the value is evaluated only for its side effects and discarded.
+ */
+static void store_return_value(CodeGenContext *context, ASTNode *expression_node) {
+    DataType return_type = context->current_function->data.function_def.return_type;
+    char *value = checked_expression(context, expression_node);
+
+    if (return_type != UNIT) {
+        gen_move(context, "LF@%retval", return_type, value, expression_node->value_type);
+    }
+
+    free(value);
+}
+
+/**
+ * @brief checks whether the node is an expression or a call that has a value.
+ */
+static bool is_value_node(const ASTNode *node) {
+    switch (node->type) {
+        case AST_BINARY_OP:
+        case AST_FUNC_CALL:
+        case AST_IDENTIFIER:
+        case AST_INTERPOLATED_STRING:
+        case AST_LITERAL_BOOLEAN:
+        case AST_LITERAL_DOUBLE:
+        case AST_LITERAL_INT:
+        case AST_LITERAL_STRING:
+        case AST_LITERAL_UNIT:
+        case AST_MEMBER_ACCESS:
+        case AST_UNARY_OP:
+            return true;
+        default:
+            return false;
+    }
+}
+
+/**
+ * @brief generates the last statement of the function body.
+ */
+static void gen_result_statement(CodeGenContext *context, ASTNode *statement_node) {
+    DataType return_type = context->current_function->data.function_def.return_type;
+
+    if (return_type != UNIT && is_value_node(statement_node)) {
+        store_return_value(context, statement_node);
+    } else {
+        gen_statement(context, statement_node);
+    }
+}
+
+/**
+ * @brief generates the function body including its implicit return value.
+ */
+static void gen_function_body(CodeGenContext *context, ASTNode *body) {
+    if (body->type != AST_BLOCK) {
+        gen_result_statement(context, body);
+        return;
+    }
+
+    for (ASTNode *statement = body->data.block.statements; statement != NULL;
+         statement = statement->next) {
+        if (statement->next == NULL) {
+            gen_result_statement(context, statement);
+        } else {
+            gen_statement(context, statement);
+        }
+    }
 }
 
 void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
@@ -260,6 +366,16 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
             free(finished);
             break;
         }
+        case AST_RETURN: {
+            const ASTReturn *ret = &statement_node->data.return_stmt;
+
+            if (ret->expression) {
+                store_return_value(context, ret->expression);
+            }
+
+            cg_printf(context, "JUMP %s$end\n", context->function_label);
+            break;
+        }
         default:
             break;
     }
@@ -270,13 +386,15 @@ void gen_function(CodeGenContext *context, ASTNode *function_node) {
     const ASTFunctionDef *function = &function_node->data.function_def;
 
     context->current_function = function_node;
+    context->function_label = create_function_label(function);
     cg_scope_push(context);
-    gen_statement(context, function->body);
+    bind_parameters(context, function);
+    gen_function_body(context, function->body);
 
-    fprintf(out, "\nLABEL ");
-    print_function_label(out, function_node);
-    fprintf(out, "\n");
+    fprintf(out, "\nLABEL %s\n", context->function_label);
     fprintf(out, "PUSHFRAME\n");
+    fprintf(out, "DEFVAR LF@%%retval\n");
+    fprintf(out, "MOVE LF@%%retval nil@nil\n");
 
     for (size_t idx = 0; idx < context->defvars.count; idx++) {
         fprintf(out, "DEFVAR %s\n", context->defvars.names[idx]);
@@ -286,14 +404,14 @@ void gen_function(CodeGenContext *context, ASTNode *function_node) {
         fputs(context->body.data, out);
     }
 
-    fprintf(out, "LABEL ");
-    print_function_label(out, function_node);
-    fprintf(out, "$end\n");
+    fprintf(out, "LABEL %s$end\n", context->function_label);
     fprintf(out, "POPFRAME\n");
     fprintf(out, "RETURN\n");
 
     cg_buffer_clear(&context->body);
     cg_defvars_clear(&context->defvars);
     cg_scope_pop(context);
+    free(context->function_label);
+    context->function_label = NULL;
     context->current_function = NULL;
 }

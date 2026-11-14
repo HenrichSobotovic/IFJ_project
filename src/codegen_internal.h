@@ -57,6 +57,7 @@ typedef struct CodeGenContext {
     CodeGenDefvarList defvars;
     CodeGenScope *scope;
     const ASTNode *current_function;
+    char *function_label;
 } CodeGenContext;
 
 /**
@@ -130,6 +131,12 @@ const char *cg_bind_var(CodeGenContext *context, const char *name, DataType type
  * @return binding with the frame name and type of the variable.
  */
 const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *name);
+
+/**
+ * @brief formats a string like sprintf into newly allocated memory.
+ * @return allocated string.
+ */
+char *cg_format(const char *format, ...);
 
 size_t cg_next_label(CodeGenContext *context);
 

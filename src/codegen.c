@@ -146,7 +146,7 @@ void cg_printf(CodeGenContext *context, const char *format, ...) {
  * @brief formats a string like sprintf into newly allocated memory.
  * @return allocated string.
  */
-static char *cg_format(const char *format, ...) {
+char *cg_format(const char *format, ...) {
     va_list args;
     va_start(args, format);
     char *tmp = cg_vformat(format, args);
