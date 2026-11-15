@@ -294,10 +294,6 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
             free(right);
             return dst;
         }
-        case AST_FUNC_CALL:
-        case AST_MEMBER_ACCESS: {
-            return cg_gen_call(context, expression_node);
-        }
         case AST_INTERPOLATED_STRING: {
             char *acc = cg_new_temp(context);
             cg_printf(context, "MOVE %s string@\n", acc);
