@@ -9,3 +9,7 @@
 
 #include "codegen.h"
 #include "codegen_internal.h"
+cg_try_emit_builtin(CodeGenContext *context, const char *name, const ASTNode *arg_lists,
+                    const char *dst_var) {
+    return false;
+};

@@ -1,3 +1,8 @@
+/**
+ * @authors ondrej pomietlo xpomieo00, matej sedliak xsedlim00
+ * @brief Internal header for code generation module, contains private structures and functions.
+ * @date 15-11-2026
+ * */
 #ifndef CODEGEN_INTERNAL_H
 #define CODEGEN_INTERNAL_H
 #define CG_OPERAND_BUFFER_SIZE 64
@@ -131,8 +136,17 @@ const char *cg_bind_var(CodeGenContext *context, const char *name, DataType type
  */
 const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *name);
 
-size_t cg_next_label(CodeGenContext *context);
+bool cg_try_emit_builtin(CodeGenContext *context, const char *name, const ASTNode *arg_lists,
+                         const char *dst_var);
 
+size_t cg_next_label(CodeGenContext *context);
+/**
+ * @brief generates code for an expression and returns the name of the variable holding the result.
+ * The caller is responsible for freeing the returned string.
+ * @param context The code generation context.
+ * @param expression_node The AST node representing the expression.
+ * @return A string representing the variable holding the result of the expression, or NULL on error
+ */
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 
 #endif  //  CODEGEN_INTERNAL_H
