@@ -184,6 +184,10 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
             cg_printf(context, "MOVE %s TF@%%retval\n", dst);
             return dst;
         }
+        case AST_FUNC_CALL:
+        case AST_MEMBER_ACCESS: {
+            return cg_gen_call(context, expression_node);
+        }
         case AST_UNARY_OP: {
             TokenType op = expression_node->data.unary_op.op;
             char *operand = gen_expression(context, expression_node->data.unary_op.operand);

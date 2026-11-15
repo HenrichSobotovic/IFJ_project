@@ -1,8 +1,10 @@
 /**
- * @authors ondrej pomietlo xpomieo00, matej sedliak xsedlim00
- * @brief Internal header for code generation module, contains private structures and functions.
- * @date 15-11-2026
- * */
+ * @file codegen_internal.h
+ * @brief Codegen - internal header file.
+ * @author Ondrej Pomietlo (xpomieo00), Matej Sedliak (xsedlim00)
+ * @date 13.11.2026
+ */
+
 #ifndef CODEGEN_INTERNAL_H
 #define CODEGEN_INTERNAL_H
 #define CG_OPERAND_BUFFER_SIZE 64
@@ -62,6 +64,8 @@ typedef struct CodeGenContext {
     CodeGenDefvarList defvars;
     CodeGenScope *scope;
     const ASTNode *current_function;
+    char *function_label;
+    const ASTNode *program;
 } CodeGenContext;
 
 /**
@@ -136,17 +140,48 @@ const char *cg_bind_var(CodeGenContext *context, const char *name, DataType type
  */
 const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *name);
 
-bool cg_try_emit_builtin(CodeGenContext *context, const char *name, const ASTNode *arg_lists,
-                         const char *dst_var);
-
-size_t cg_next_label(CodeGenContext *context);
 /**
- * @brief generates code for an expression and returns the name of the variable holding the result.
- * The caller is responsible for freeing the returned string.
- * @param context The code generation context.
- * @param expression_node The AST node representing the expression.
- * @return A string representing the variable holding the result of the expression, or NULL on error
+ * @brief formats a string like sprintf into newly allocated memory.
+ * @return allocated string.
  */
+char *cg_format(const char *format, ...);
+
+/**
+ * @brief returns a new unique id for the labels of one construct.
+ */
+size_t cg_next_label(CodeGenContext *context);
+
+/**
+ * @brief ends the compilation with internal error 99 if the pointer is NULL.
+ */
+void not_null_check(const void *ptr);
+
+/**
+ * @brief generates a call of a user function or an extension method.
+ * The receiver and the arguments are evaluated first, then they are passed in a new TF.
+ * @return allocated operand with the result.
+ */
+char *cg_gen_call(CodeGenContext *context, ASTNode *call_node);
+
+/**
+ * @brief converts the value of the expression to a string like the builtin toStr.
+ * Int and Double are converted, String is copied, Unit gives "()", Boolean "true" or "false".
+ * @return allocated temporary with the string.
+ */
+char *cg_gen_to_str(CodeGenContext *context, ASTNode *argument);
+
+/**
+ * @brief prints the builtin subroutines once after all functions.
+ */
+void cg_emit_builtin_subroutines(FILE *out);
+
+/**
+ * @brief generates a builtin function directly into the function body.
+ * Builtins with a loop are called as subroutines printed by cg_emit_builtin_subroutines.
+ * @return allocated operand with the result or NULL if the call is not a builtin function.
+ */
+char *cg_gen_builtin(CodeGenContext *context, ASTNode *call_node);
+
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 
 #endif  //  CODEGEN_INTERNAL_H

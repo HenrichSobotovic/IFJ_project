@@ -146,7 +146,7 @@ void cg_printf(CodeGenContext *context, const char *format, ...) {
  * @brief formats a string like sprintf into newly allocated memory.
  * @return allocated string.
  */
-static char *cg_format(const char *format, ...) {
+char *cg_format(const char *format, ...) {
     va_list args;
     va_start(args, format);
     char *tmp = cg_vformat(format, args);
@@ -285,8 +285,9 @@ void generate_code(ASTNode *program, FILE *out, SymTable *global_scopes, ScopeSt
     // after the return from main, the program must end, otherwise it would continue into functions
     fprintf(out, "EXIT int@0\n");
 
-    CodeGenContext context = {.out = out, .scope_stack = scope_stack};
+    CodeGenContext context = {.out = out, .scope_stack = scope_stack, .program = program};
     gen_all_functions(&context, program);
+    cg_emit_builtin_subroutines(out);
     cg_buffer_free(&context.body);
     cg_defvars_free(&context.defvars);
 }
