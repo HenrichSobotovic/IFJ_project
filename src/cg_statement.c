@@ -276,7 +276,7 @@ static size_t count_arguments(const ASTNode *arg_lists) {
     return arg_count;
 }
 
-void cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
+char *cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
     ASTNode *object = NULL;
     const char *name;
     ASTNode *arg_lists;
@@ -288,6 +288,12 @@ void cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
     } else {
         name = call_node->data.func_call.name;
         arg_lists = call_node->data.func_call.arg_lists;
+    }
+
+    char *result = cg_gen_builtin(context, call_node);
+
+    if (result != NULL) {
+        return result;
     }
 
     const ASTFunctionDef *function = find_function(context, name, object);
@@ -350,6 +356,11 @@ void cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
     char *label = create_function_label(function);
     cg_printf(context, "CALL %s\n", label);
     free(label);
+
+    char *tmp = cg_new_temp(context);
+    not_null_check(tmp);
+    cg_printf(context, "MOVE %s TF@%%retval\n", tmp);
+    return tmp;
 }
 
 void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
@@ -364,21 +375,11 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
             break;
         }
         case AST_FUNC_CALL: {
-            const ASTFuncCall *call = &statement_node->data.func_call;
-
-            if (strcmp(call->name, "print") == 0) {
-                ASTNode *argument = call->arg_lists->data.arg_list.arguments;
-                char *value = checked_expression(context, argument);
-
-                cg_printf(context, "WRITE %s\n", value);
-                free(value);
-            } else {
-                cg_gen_call(context, statement_node);
-            }
+            free(cg_gen_call(context, statement_node));
             break;
         }
         case AST_MEMBER_ACCESS: {
-            cg_gen_call(context, statement_node);
+            free(cg_gen_call(context, statement_node));
             break;
         }
         case AST_VAR_DEF: {

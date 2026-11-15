@@ -146,6 +146,9 @@ const CodeGenBinding *cg_lookup_var(const CodeGenContext *context, const char *n
  */
 char *cg_format(const char *format, ...);
 
+/**
+ * @brief returns a new unique id for the labels of one construct.
+ */
 size_t cg_next_label(CodeGenContext *context);
 
 /**
@@ -156,9 +159,28 @@ void not_null_check(const void *ptr);
 /**
  * @brief generates a call of a user function or an extension method.
  * The receiver and the arguments are evaluated first, then they are passed in a new TF.
- * The result of the call stays in TF@%retval.
+ * @return allocated operand with the result.
  */
-void cg_gen_call(CodeGenContext *context, ASTNode *call_node);
+char *cg_gen_call(CodeGenContext *context, ASTNode *call_node);
+
+/**
+ * @brief converts the value of the expression to a string like the builtin toStr.
+ * Int and Double are converted, String is copied, Unit gives "()", Boolean "true" or "false".
+ * @return allocated temporary with the string.
+ */
+char *cg_gen_to_str(CodeGenContext *context, ASTNode *argument);
+
+/**
+ * @brief prints the builtin subroutines once after all functions.
+ */
+void cg_emit_builtin_subroutines(FILE *out);
+
+/**
+ * @brief generates a builtin function directly into the function body.
+ * Builtins with a loop are called as subroutines printed by cg_emit_builtin_subroutines.
+ * @return allocated operand with the result or NULL if the call is not a builtin function.
+ */
+char *cg_gen_builtin(CodeGenContext *context, ASTNode *call_node);
 
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 

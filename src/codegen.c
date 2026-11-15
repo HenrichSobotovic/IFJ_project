@@ -287,6 +287,7 @@ void generate_code(ASTNode *program, FILE *out, SymTable *global_scopes, ScopeSt
 
     CodeGenContext context = {.out = out, .scope_stack = scope_stack, .program = program};
     gen_all_functions(&context, program);
+    cg_emit_builtin_subroutines(out);
     cg_buffer_free(&context.body);
     cg_defvars_free(&context.defvars);
 }
