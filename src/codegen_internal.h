@@ -1,3 +1,10 @@
+/**
+ * @file codegen_internal.h
+ * @brief Codegen - internal header file.
+ * @author Ondrej Pomietlo (xpomieo00), Matej Sedliak (xsedlim00)
+ * @date 13.11.2026
+ */
+
 #ifndef CODEGEN_INTERNAL_H
 #define CODEGEN_INTERNAL_H
 #define CG_OPERAND_BUFFER_SIZE 64
@@ -58,6 +65,7 @@ typedef struct CodeGenContext {
     CodeGenScope *scope;
     const ASTNode *current_function;
     char *function_label;
+    const ASTNode *program;
 } CodeGenContext;
 
 /**
@@ -144,6 +152,13 @@ size_t cg_next_label(CodeGenContext *context);
  * @brief ends the compilation with internal error 99 if the pointer is NULL.
  */
 void not_null_check(const void *ptr);
+
+/**
+ * @brief generates a call of a user function or an extension method.
+ * The receiver and the arguments are evaluated first, then they are passed in a new TF.
+ * The result of the call stays in TF@%retval.
+ */
+void cg_gen_call(CodeGenContext *context, ASTNode *call_node);
 
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 

@@ -285,7 +285,7 @@ void generate_code(ASTNode *program, FILE *out, SymTable *global_scopes, ScopeSt
     // after the return from main, the program must end, otherwise it would continue into functions
     fprintf(out, "EXIT int@0\n");
 
-    CodeGenContext context = {.out = out, .scope_stack = scope_stack};
+    CodeGenContext context = {.out = out, .scope_stack = scope_stack, .program = program};
     gen_all_functions(&context, program);
     cg_buffer_free(&context.body);
     cg_defvars_free(&context.defvars);

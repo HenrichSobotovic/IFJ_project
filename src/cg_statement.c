@@ -209,6 +209,149 @@ static void gen_function_body(CodeGenContext *context, ASTNode *body) {
     }
 }
 
+/**
+ * @brief finds the definition of the called function.
+ * An extension method is matched also by the type of its receiver.
+ * @return function definition, or NULL if it does not exist.
+ */
+static const ASTFunctionDef *find_function(const CodeGenContext *context, const char *name,
+                                           const ASTNode *object) {
+    const ASTNode *declaration = context->program->data.program.declarations;
+
+    for (; declaration != NULL; declaration = declaration->next) {
+        if (declaration->type != AST_FUNCTION_DEF) {
+            continue;
+        }
+
+        const ASTFunctionDef *function_def = &declaration->data.function_def;
+        const ASTNode *ext_receiver = function_def->extension_receiver;
+
+        if (strcmp(function_def->name, name) != 0) {
+            continue;
+        }
+
+        if (object == NULL && ext_receiver == NULL) {
+            return function_def;
+        }
+
+        if (object != NULL && ext_receiver != NULL &&
+            ext_receiver->data.parameter.type == object->value_type) {
+            return function_def;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * @brief finds the parameter with the given index, parameter lists are counted as one list.
+ * @return parameter, or NULL if the function has fewer parameters.
+ */
+static const ASTParameter *nth_parameter(const ASTFunctionDef *function, size_t idx) {
+    size_t current_param = 0;
+
+    for (const ASTNode *list = function->param_lists; list != NULL; list = list->next) {
+        for (const ASTNode *parameter = list->data.param_list.parameters; parameter != NULL;
+             parameter = parameter->next) {
+            if (current_param == idx) {
+                return &parameter->data.parameter;
+            }
+            current_param++;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * @brief counts the arguments in all argument lists of the call.
+ */
+static size_t count_arguments(const ASTNode *arg_lists) {
+    size_t arg_count = 0;
+
+    for (const ASTNode *list = arg_lists; list != NULL; list = list->next) {
+        for (const ASTNode *argument = list->data.arg_list.arguments; argument != NULL;
+             argument = argument->next) {
+            arg_count++;
+        }
+    }
+    return arg_count;
+}
+
+void cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
+    ASTNode *object = NULL;
+    const char *name;
+    ASTNode *arg_lists;
+
+    if (call_node->type == AST_MEMBER_ACCESS) {
+        object = call_node->data.member_access.object;
+        name = call_node->data.member_access.member_name;
+        arg_lists = call_node->data.member_access.arg_lists;
+    } else {
+        name = call_node->data.func_call.name;
+        arg_lists = call_node->data.func_call.arg_lists;
+    }
+
+    const ASTFunctionDef *function = find_function(context, name, object);
+    not_null_check(function);
+
+    // everything is evaluated before CREATEFRAME, a nested call would overwrite TF
+    char *receiver = NULL;
+
+    if (object != NULL) {
+        receiver = checked_expression(context, object);
+    }
+
+    size_t arg_count = count_arguments(arg_lists);
+    char **operands = NULL;
+
+    if (arg_count > 0) {
+        operands = malloc(arg_count * sizeof(char *));
+        not_null_check(operands);
+    }
+
+    size_t idx = 0;
+
+    for (ASTNode *list = arg_lists; list != NULL; list = list->next) {
+        for (ASTNode *argument = list->data.arg_list.arguments; argument != NULL;
+             argument = argument->next) {
+            operands[idx] = checked_expression(context, argument);
+            idx++;
+        }
+    }
+
+    cg_printf(context, "CREATEFRAME\n");
+
+    if (receiver != NULL) {
+        cg_printf(context, "DEFVAR TF@%%receiver\n");
+        cg_printf(context, "MOVE TF@%%receiver %s\n", receiver);
+        free(receiver);
+    }
+
+    idx = 0;
+
+    for (ASTNode *list = arg_lists; list != NULL; list = list->next) {
+        for (ASTNode *argument = list->data.arg_list.arguments; argument != NULL;
+             argument = argument->next) {
+            const ASTParameter *param = nth_parameter(function, idx);
+            not_null_check(param);
+
+            char *target = cg_format("TF@%%arg%zu", idx);
+            not_null_check(target);
+
+            cg_printf(context, "DEFVAR %s\n", target);
+            gen_move(context, target, param->type, operands[idx], argument->value_type);
+            free(target);
+            free(operands[idx]);
+            idx++;
+        }
+    }
+
+    free(operands);
+
+    char *label = create_function_label(function);
+    cg_printf(context, "CALL %s\n", label);
+    free(label);
+}
+
 void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
     switch (statement_node->type) {
         case AST_BLOCK: {
@@ -229,7 +372,13 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
 
                 cg_printf(context, "WRITE %s\n", value);
                 free(value);
+            } else {
+                cg_gen_call(context, statement_node);
             }
+            break;
+        }
+        case AST_MEMBER_ACCESS: {
+            cg_gen_call(context, statement_node);
             break;
         }
         case AST_VAR_DEF: {
