@@ -14,6 +14,112 @@
 #include "error.h"
 
 /**
+ * @brief Tracks a resource owned by the active semantic analysis.
+ */
+typedef struct SemanticCleanup {
+    void *resource;
+    void (*release)(void *);
+    struct SemanticCleanup *next;
+} SemanticCleanup;
+
+static SemanticCleanup *semantic_cleanup = NULL;
+static bool semantic_cleanup_registered = false;
+
+/**
+ * @brief Releases remaining semantic resources when print_error exits.
+ */
+static void semantic_cleanup_all(void) {
+    while (semantic_cleanup != NULL) {
+        SemanticCleanup *item = semantic_cleanup;
+        semantic_cleanup = item->next;
+        item->release(item->resource);
+        free(item);
+    }
+}
+
+/**
+ * @brief Registers a resource or releases it if tracking fails.
+ */
+static void semantic_track(void *resource, void (*release)(void *)) {
+    if (resource == NULL)
+        return;
+    if (!semantic_cleanup_registered) {
+        if (atexit(semantic_cleanup_all) != 0) {
+            release(resource);
+            print_error(ERR_INTERNAL);
+            return;
+        }
+        semantic_cleanup_registered = true;
+    }
+    SemanticCleanup *item = malloc(sizeof(*item));
+    if (item == NULL) {
+        release(resource);
+        print_error(ERR_INTERNAL);
+        return;
+    }
+    *item = (SemanticCleanup){resource, release, semantic_cleanup};
+    semantic_cleanup = item;
+}
+
+/**
+ * @brief Removes a resource from cleanup without releasing it.
+ */
+static void semantic_untrack(void *resource) {
+    SemanticCleanup **link = &semantic_cleanup;
+    while (*link != NULL) {
+        if ((*link)->resource == resource) {
+            SemanticCleanup *item = *link;
+            *link = item->next;
+            free(item);
+            return;
+        }
+        link = &(*link)->next;
+    }
+}
+
+/** @brief Allocates tracked temporary memory. */
+static void *semantic_malloc(size_t size) {
+    void *memory = malloc(size);
+    semantic_track(memory, free);
+    return memory;
+}
+
+/** @brief Allocates tracked zero-initialized temporary memory. */
+static void *semantic_calloc(size_t count, size_t size) {
+    void *memory = calloc(count, size);
+    semantic_track(memory, free);
+    return memory;
+}
+
+/** @brief Releases temporary memory and its cleanup record. */
+static void semantic_free(void *memory) {
+    semantic_untrack(memory);
+    free(memory);
+}
+
+/** @brief Releases one owned scope, keeping its borrowed parent alive. */
+static void semantic_release_scope(void *node) {
+    ScopeStack view = {.top = node};
+    (void)scope_pop(&view);
+}
+
+/** @brief Creates a local scope and registers it for error cleanup. */
+static bool semantic_scope_push(ScopeStack *scopes) {
+    if (!scope_push(scopes))
+        return false;
+    semantic_track(scopes->top, semantic_release_scope);
+    return true;
+}
+
+/** @brief Removes a local scope and its cleanup record. */
+static bool semantic_scope_pop(ScopeStack *scopes) {
+    if (scopes == NULL || scopes->top == NULL)
+        return false;
+    semantic_untrack(scopes->top);
+    return scope_pop(scopes);
+}
+
+/**
  * @brief Describes the value and normal completion of an analyzed node.
  */
 typedef struct {
@@ -21,6 +127,8 @@ typedef struct {
     bool can_complete;
 } SemanticFlow;
 
+static SemanticFlow semantic_current_body_flow(const ASTNode *node, SemanticContext *context,
+                                               bool value_required);
 static SemanticFlow semantic_member_flow(const ASTNode *node, SemanticContext *context);
 static SemanticFlow semantic_expression_flow(const ASTNode *node, SemanticContext *context);
 static SemanticFlow semantic_statement_flow(const ASTNode *node, SemanticContext *context,
@@ -527,6 +635,13 @@ void semantic_register_function(const ASTNode *node, ScopeStack *scopes) {
         }
     }
 
+    /* Lookup includes methods available for ANY, such as builtin toString. */
+    if (receiver != NULL &&
+        symtable_find_ext_method(scopes, receiver->data.parameter.type, function->name) != NULL) {
+        print_error(ERR_REDEFINITION);
+        return;
+    }
+
     size_t list_count = 0;
     size_t parameter_count = 0;
 
@@ -537,19 +652,19 @@ void semantic_register_function(const ASTNode *node, ScopeStack *scopes) {
     size_t *list_sizes = NULL;
 
     if (parameter_count > 0) {
-        parameter_names = calloc(parameter_count, sizeof(*parameter_names));
-        parameter_types = calloc(parameter_count, sizeof(*parameter_types));
+        parameter_names = semantic_calloc(parameter_count, sizeof(*parameter_names));
+        parameter_types = semantic_calloc(parameter_count, sizeof(*parameter_types));
     }
 
     if (list_count > 0) {
-        list_sizes = calloc(list_count, sizeof(*list_sizes));
+        list_sizes = semantic_calloc(list_count, sizeof(*list_sizes));
     }
 
     if ((parameter_count > 0 && (parameter_names == NULL || parameter_types == NULL)) ||
         (list_count > 0 && list_sizes == NULL)) {
-        free(parameter_names);
-        free(parameter_types);
-        free(list_sizes);
+        semantic_free(parameter_names);
+        semantic_free(parameter_types);
+        semantic_free(list_sizes);
         print_error(ERR_INTERNAL);
         return;
     }
@@ -562,9 +677,9 @@ void semantic_register_function(const ASTNode *node, ScopeStack *scopes) {
     if (receiver != NULL) {
         for (size_t i = 0; i < parameter_count; i++) {
             if (strcmp(receiver->data.parameter.name, parameter_names[i]) == 0) {
-                free(parameter_names);
-                free(parameter_types);
-                free(list_sizes);
+                semantic_free(parameter_names);
+                semantic_free(parameter_types);
+                semantic_free(list_sizes);
                 print_error(ERR_REDEFINITION);
                 return;
             }
@@ -583,9 +698,9 @@ void semantic_register_function(const ASTNode *node, ScopeStack *scopes) {
             parameter_types, list_sizes, list_count, function->return_type_declared);
     }
 
-    free(parameter_names);
-    free(parameter_types);
-    free(list_sizes);
+    semantic_free(parameter_names);
+    semantic_free(parameter_types);
+    semantic_free(list_sizes);
 
     if (result == SYM_DUPLICATE) {
         print_error(ERR_REDEFINITION);
@@ -844,7 +959,7 @@ static SemanticFlow semantic_analyze_function_body(const ASTNode *node, Semantic
         return (SemanticFlow){UNKNOWN, false};
     }
 
-    if (!scope_push(&function_scopes)) {
+    if (!semantic_scope_push(&function_scopes)) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
     }
@@ -876,9 +991,10 @@ static SemanticFlow semantic_analyze_function_body(const ASTNode *node, Semantic
 
     bool value_required = !function->return_type_declared || function->return_type != UNIT;
 
-    SemanticFlow result = semantic_body_flow(function->body, &function_context, value_required);
+    SemanticFlow result =
+        semantic_current_body_flow(function->body, &function_context, value_required);
 
-    if (!scope_pop(&function_scopes)) {
+    if (!semantic_scope_pop(&function_scopes)) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
     }
@@ -1002,7 +1118,7 @@ static void semantic_record_call(SemanticContext *context, SymbolData *target) {
         }
     }
 
-    SemanticCallEdge *edge = malloc(sizeof(*edge));
+    SemanticCallEdge *edge = semantic_malloc(sizeof(*edge));
     if (edge == NULL) {
         print_error(ERR_INTERNAL);
         return;
@@ -1021,11 +1137,11 @@ static bool semantic_call_graph_is_valid(const SemanticCallGraph *graph) {
         return true;
     }
 
-    bool *visited = calloc(graph->count, sizeof(*visited));
-    size_t *pending = calloc(graph->count, sizeof(*pending));
+    bool *visited = semantic_calloc(graph->count, sizeof(*visited));
+    size_t *pending = semantic_calloc(graph->count, sizeof(*pending));
     if (visited == NULL || pending == NULL) {
-        free(visited);
-        free(pending);
+        semantic_free(visited);
+        semantic_free(pending);
         print_error(ERR_INTERNAL);
         return false;
     }
@@ -1046,8 +1162,8 @@ static bool semantic_call_graph_is_valid(const SemanticCallGraph *graph) {
 
             while (edge != NULL) {
                 if (edge->target == start) {
-                    free(visited);
-                    free(pending);
+                    semantic_free(visited);
+                    semantic_free(pending);
                     return false;
                 }
 
@@ -1061,8 +1177,8 @@ static bool semantic_call_graph_is_valid(const SemanticCallGraph *graph) {
         }
     }
 
-    free(visited);
-    free(pending);
+    semantic_free(visited);
+    semantic_free(pending);
     return true;
 }
 
@@ -1074,12 +1190,12 @@ static void semantic_free_call_graph(SemanticCallGraph *graph) {
         SemanticCallEdge *edge = graph->nodes[i].calls;
         while (edge != NULL) {
             SemanticCallEdge *next = edge->next;
-            free(edge);
+            semantic_free(edge);
             edge = next;
         }
     }
 
-    free(graph->nodes);
+    semantic_free(graph->nodes);
     graph->nodes = NULL;
     graph->count = 0;
 }
@@ -1175,7 +1291,7 @@ void semantic_analyze_functions(SemanticContext *context) {
     }
 
     if (graph.count > 0) {
-        graph.nodes = calloc(graph.count, sizeof(*graph.nodes));
+        graph.nodes = semantic_calloc(graph.count, sizeof(*graph.nodes));
         if (graph.nodes == NULL) {
             print_error(ERR_INTERNAL);
             return;
@@ -1508,19 +1624,15 @@ static TypeCompatibility semantic_definition_flow(const ASTNode *node, SemanticC
 /**
  * @brief Checks every block statement and tracks its reachable normal result.
  */
-static SemanticFlow semantic_block_flow(const ASTNode *node, SemanticContext *context,
-                                        bool value_required) {
-    if (!semantic_flow_context_valid(node, context) || node->type != AST_BLOCK) {
+static SemanticFlow semantic_current_body_flow(const ASTNode *node, SemanticContext *context,
+                                               bool value_required) {
+    if (!semantic_flow_context_valid(node, context)) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
     }
-
-    ScopeStack *scopes = context->scopes;
-    if (!scope_push(scopes)) {
-        print_error(ERR_INTERNAL);
-        return (SemanticFlow){UNKNOWN, false};
+    if (node->type != AST_BLOCK) {
+        return semantic_statement_flow(node, context, value_required);
     }
-
     SemanticFlow result = {UNIT, true};
     const ASTNode *statement = node->data.block.statements;
 
@@ -1535,11 +1647,25 @@ static SemanticFlow semantic_block_flow(const ASTNode *node, SemanticContext *co
         statement = statement->next;
     }
 
-    if (!scope_pop(scopes)) {
+    return result;
+}
+
+/** @brief Checks a block in a newly created local scope. */
+static SemanticFlow semantic_block_flow(const ASTNode *node, SemanticContext *context,
+                                        bool value_required) {
+    if (!semantic_flow_context_valid(node, context) || node->type != AST_BLOCK) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
     }
-
+    if (!semantic_scope_push(context->scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
+    SemanticFlow result = semantic_current_body_flow(node, context, value_required);
+    if (!semantic_scope_pop(context->scopes)) {
+        print_error(ERR_INTERNAL);
+        return (SemanticFlow){UNKNOWN, false};
+    }
     return result;
 }
 
@@ -1613,13 +1739,13 @@ static SemanticFlow semantic_body_flow(const ASTNode *node, SemanticContext *con
     }
 
     ScopeStack *scopes = context->scopes;
-    if (!scope_push(scopes)) {
+    if (!semantic_scope_push(scopes)) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
     }
 
     SemanticFlow result = semantic_statement_flow(node, context, value_required);
-    if (!scope_pop(scopes)) {
+    if (!semantic_scope_pop(scopes)) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
     }
@@ -1704,7 +1830,7 @@ static SemanticFlow semantic_for_flow(const ASTNode *node, SemanticContext *cont
 
     bool can_complete = semantic_check_for_range(node, context);
     ScopeStack *scopes = context->scopes;
-    if (!scope_push(scopes)) {
+    if (!semantic_scope_push(scopes)) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
     }
@@ -1724,8 +1850,8 @@ static SemanticFlow semantic_for_flow(const ASTNode *node, SemanticContext *cont
         guard = guard->next;
     }
 
-    (void)semantic_body_flow(node->data.for_loop.body, context, false);
-    if (!scope_pop(scopes)) {
+    (void)semantic_current_body_flow(node->data.for_loop.body, context, false);
+    if (!semantic_scope_pop(scopes)) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
     }
@@ -1744,6 +1870,24 @@ static SemanticFlow semantic_member_flow(const ASTNode *node, SemanticContext *c
     }
 
     SemanticFlow receiver = semantic_expression_flow(node->data.member_access.object, context);
+
+    if (!receiver.can_complete) {
+        /* No receiver value exists, but argument expressions still need checking. */
+        const ASTNode *list = node->data.member_access.arg_lists;
+        while (list != NULL) {
+            if (list->type != AST_ARG_LIST) {
+                print_error(ERR_INTERNAL);
+                return (SemanticFlow){UNKNOWN, false};
+            }
+            const ASTNode *argument = list->data.arg_list.arguments;
+            while (argument != NULL) {
+                (void)semantic_expression_flow(argument, context);
+                argument = argument->next;
+            }
+            list = list->next;
+        }
+        return (SemanticFlow){UNKNOWN, false};
+    }
 
     if (!semantic_is_concrete_type(receiver.type)) {
         print_error(ERR_TYPE);
@@ -1837,8 +1981,9 @@ const ASTNode *semantic_analyze_program(const ASTNode *program, ScopeStack *scop
         return NULL;
     }
 
+    semantic_track(scopes->top, semantic_release_scope);
+
     if (!symtable_init_builtins(scopes)) {
-        scope_destroy(scopes);
         print_error(ERR_INTERNAL);
         return NULL;
     }
@@ -1856,6 +2001,9 @@ const ASTNode *semantic_analyze_program(const ASTNode *program, ScopeStack *scop
         print_error(ERR_TYPE);
         return NULL;
     }
+
+    /* Successful analysis transfers the global scope to the caller. */
+    semantic_untrack(scopes->top);
 
     return entry;
 }
