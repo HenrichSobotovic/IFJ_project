@@ -1,3 +1,10 @@
+/**
+ * @author ondrej pomietlo xpomieo00
+ * @file codegen_expr.c
+ * @brief implementation of code generation for expressions.
+ * @date 15-11-2026
+ */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +52,7 @@ static char *format_string_literal(const char *str) {
     formatted[pos] = '\0';
     return formatted;
 }
+
 static char *gen_short_circuit(CodeGenContext *context, TokenType op, ASTNode *left_node,
                                ASTNode *right_node) {
     const char *skip_val =
@@ -65,6 +73,7 @@ static char *gen_short_circuit(CodeGenContext *context, TokenType op, ASTNode *l
     cg_printf(context, "LABEL $sc_end_%zu\n", id);
     return dst;
 }
+
 static char *promote_if_needed(CodeGenContext *context, char *val, DataType actual,
                                DataType expected) {
     if (actual == INT && expected == DOUBLE) {
@@ -75,6 +84,8 @@ static char *promote_if_needed(CodeGenContext *context, char *val, DataType actu
     }
     return val;
 }
+
+// integer division in ifjcode26 truncates towards minus infinity, so handle negative numbers
 static void gen_int_div(CodeGenContext *context, const char *dst, const char *left,
                         const char *right) {
     size_t id = cg_next_label(context);
@@ -109,6 +120,33 @@ static void gen_int_div(CodeGenContext *context, const char *dst, const char *le
     free(abs_l);
     free(abs_r);
 }
+
+static void gen_branch_to_dst(CodeGenContext *context, ASTNode *branch, const char *dst,
+                              DataType target_type) {
+    cg_scope_push(context);
+
+    // run earlier statements, last node is result
+    ASTNode *result_node = branch;
+    if (branch->type == AST_BLOCK) {
+        ASTNode *stmt = branch->data.block.statements;
+        while (stmt != NULL && stmt->next != NULL) {
+            gen_statement(context, stmt);
+            stmt = stmt->next;
+        }
+        result_node = stmt;
+    }
+
+    char *val = gen_expression(context, result_node);
+    if (target_type == DOUBLE && result_node->value_type == INT) {
+        cg_printf(context, "INT2FLOAT %s %s\n", dst, val);
+    } else {
+        cg_printf(context, "MOVE %s %s\n", dst, val);
+    }
+    free(val);
+
+    cg_scope_pop(context);
+}
+
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
     char buff[CG_OPERAND_BUFFER_SIZE];
     if (expression_node == NULL) {
@@ -130,7 +168,9 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
         case AST_LITERAL_BOOLEAN: {
             return alloc_string(expression_node->data.boolean_val ? "bool@true" : "bool@false");
         }
-        // TODO :UNIT literal
+        case AST_LITERAL_UNIT: {
+            return alloc_string("nil@nil");
+        }
         case AST_IDENTIFIER: {
             const char *name = expression_node->data.identifier.name;
             const CodeGenBinding *bind = cg_lookup_var(context, name);
@@ -179,7 +219,8 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
         }
         case AST_BINARY_OP: {
             if (expression_node->data.binary_op.op == TOKEN_AND ||
-                expression_node->data.binary_op.op == TOKEN_OR) {
+                expression_node->data.binary_op.op ==
+                    TOKEN_OR) {  // short-circuit evaluation for logical and and or
                 return gen_short_circuit(context, expression_node->data.binary_op.op,
                                          expression_node->data.binary_op.left,
                                          expression_node->data.binary_op.right);
@@ -229,7 +270,8 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
                     break;
                 case TOKEN_NEQ:
                 case TOKEN_LTE:
-                case TOKEN_GTE: {
+                case TOKEN_GTE: {  // these are not directly supported by ifjcode26, so we need to
+                                   // invert the logic
                     const char *base_op;
                     if (expression_node->data.binary_op.op == TOKEN_NEQ) {
                         base_op = "EQ";
@@ -252,9 +294,45 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
             free(right);
             return dst;
         }
+        case AST_FUNC_CALL:
+        case AST_MEMBER_ACCESS: {
+            return cg_gen_call(context, expression_node);
+        }
+        case AST_INTERPOLATED_STRING: {
+            char *acc = cg_new_temp(context);
+            cg_printf(context, "MOVE %s string@\n", acc);
+
+            ASTNode *part = expression_node->data.interpolated_string.parts;
+            while (part != NULL) {
+                char *val = (part->value_type == STRING) ? gen_expression(context, part)
+                                                         : cg_gen_to_str(context, part);
+
+                cg_printf(context, "CONCAT %s %s %s\n", acc, acc, val);
+                free(val);
+                part = part->next;
+            }
+            return acc;
+        }
+        case AST_IF_STATEMENT: {
+            const ASTIfStatement *if_stmt = &expression_node->data.if_statement;
+            size_t id = cg_next_label(context);
+            char *dst = cg_new_temp(context);
+
+            char *cond = gen_expression(context, if_stmt->condition);
+            cg_printf(context, "JUMPIFEQ $if_else_%zu %s bool@false\n", id, cond);
+            free(cond);
+
+            gen_branch_to_dst(context, if_stmt->then_block, dst, expression_node->value_type);
+            cg_printf(context, "JUMP $if_end_%zu\n", id);
+            cg_printf(context, "LABEL $if_else_%zu\n", id);
+
+            gen_branch_to_dst(context, if_stmt->else_block, dst, expression_node->value_type);
+            cg_printf(context, "LABEL $if_end_%zu\n", id);
+            return dst;
+        }
+
         default:
             print_error(ERR_INTERNAL);
             return NULL;
     }
-    return NULL;
 }
