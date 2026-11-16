@@ -770,7 +770,7 @@ bool symtable_init_builtins(ScopeStack *stack) {
         return false;
     }
     result =
-        symtable_add_func(stack, "substr", STRING, sub_str_params, sub_str_list_sizes, 1, true);
+        symtable_add_func(stack, "subStr", STRING, sub_str_params, sub_str_list_sizes, 1, true);
     if (result != SYM_OK) {
         return false;
     }

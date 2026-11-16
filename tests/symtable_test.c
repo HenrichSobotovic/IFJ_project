@@ -96,8 +96,8 @@ static void test_builtins(void) {
     assert(symbol != NULL);
     assert(symbol->details.function.parameter_count == 1);
     assert(symbol->details.function.parameter_types[0] == ANY);
-    assert(symtable_find_symbol(&stack, "substr") != NULL);
-    assert(symtable_find_symbol(&stack, "subStr") == NULL);
+    assert(symtable_find_symbol(&stack, "subStr") != NULL);
+    assert(symtable_find_symbol(&stack, "substr") == NULL);
 
     assert(symtable_add_func(&stack, "print", UNIT, print_params, print_list_sizes, 1, true) ==
            SYM_DUPLICATE);

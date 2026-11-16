@@ -70,10 +70,16 @@ static size_t collect_builtin_args(ASTNode *call_node, ASTNode *args[]) {
  * @param type IFJcode26 type of the value: string, int, float or bool.
  * @return allocated temporary with the read value.
  */
-static char *gen_read(CodeGenContext *context, const char *type) {
+static char *gen_read(CodeGenContext *context, const char *type, const char *fallback) {
     char *tmp = cg_new_temp(context);
     not_null_check(tmp);
     cg_printf(context, "READ %s %s\n", tmp, type);
+    if (fallback != NULL) {
+        size_t id = cg_next_label(context);
+        cg_printf(context, "JUMPIFNEQ $read_fallback_%zu %s nil@nil\n", id, tmp);
+        cg_printf(context, "MOVE %s %s\n", tmp, fallback);
+        cg_printf(context, "LABEL $read_fallback_%zu\n", id);
+    }
     return tmp;
 }
 
@@ -203,6 +209,9 @@ static char *gen_builtin_call(CodeGenContext *context, const char *label, ASTNod
     for (size_t idx = 0; idx < count; idx++) {
         values[idx] = gen_expression(context, args[idx]);
         not_null_check(values[idx]);
+        if (idx + 1 < count) {
+            values[idx] = cg_snapshot_var(context, values[idx]);
+        }
     }
 
     cg_printf(context, "CREATEFRAME\n");
@@ -290,16 +299,16 @@ char *cg_gen_builtin(CodeGenContext *context, ASTNode *call_node) {
     size_t count = collect_builtin_args(call_node, args);
 
     if (strcmp(name, "readLine") == 0) {
-        return (gen_read(context, "string"));
+        return (gen_read(context, "string", NULL));
     }
     if (strcmp(name, "readInt") == 0) {
-        return (gen_read(context, "int"));
+        return (gen_read(context, "int", "int@0"));
     }
     if (strcmp(name, "readDouble") == 0) {
-        return (gen_read(context, "float"));
+        return (gen_read(context, "float", "float@0x0p+0"));
     }
     if (strcmp(name, "readBoolean") == 0) {
-        return (gen_read(context, "bool"));
+        return (gen_read(context, "bool", "bool@false"));
     }
     if (strcmp(name, "strLength") == 0) {
         return (gen_single_instruction(context, "STRLEN", args[0]));

@@ -187,6 +187,17 @@ void cg_emit_builtin_subroutines(FILE *out);
  */
 char *cg_gen_builtin(CodeGenContext *context, ASTNode *call_node);
 
+/**
+ * @brief copies a bound variable operand into a new temporary so later mutations cannot alter it.
+ * Literals and existing temporaries are returned unchanged.
+ */
+char *cg_snapshot_var(CodeGenContext *context, char *operand);
+/**
+ * @brief generates an expression and returns an operand with its value.
+ * @param expression_node the expression to generate.
+ * @param context the code generation context.
+ * @return allocated operand with the result.
+ */
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
 
 /**

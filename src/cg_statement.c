@@ -312,12 +312,13 @@ char *cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
 
     // everything is evaluated before CREATEFRAME, a nested call would overwrite TF
     char *receiver = NULL;
-
+    size_t arg_count = count_arguments(arg_lists);
     if (object != NULL) {
         receiver = checked_expression(context, object);
+        if (arg_count > 0) {
+            receiver = cg_snapshot_var(context, receiver);
+        }
     }
-
-    size_t arg_count = count_arguments(arg_lists);
     char **operands = NULL;
 
     if (arg_count > 0) {
@@ -331,6 +332,9 @@ char *cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
         for (ASTNode *argument = list->data.arg_list.arguments; argument != NULL;
              argument = argument->next) {
             operands[idx] = checked_expression(context, argument);
+            if (idx + 1 < arg_count) {
+                operands[idx] = cg_snapshot_var(context, operands[idx]);
+            }
             idx++;
         }
     }
@@ -463,7 +467,8 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
             const ASTForLoop *for_loop = &statement_node->data.for_loop;
             size_t id = cg_next_label(context);
 
-            char *value_from = checked_expression(context, for_loop->from);
+            char *value_from =
+                cg_snapshot_var(context, checked_expression(context, for_loop->from));
             char *value_to_or_until =
                 copy_to_temp(context, checked_expression(context, for_loop->to_or_until));
             char *value_step = NULL;
@@ -557,7 +562,9 @@ void gen_function(CodeGenContext *context, ASTNode *function_node) {
     context->function_label = create_function_label(function);
     cg_scope_push(context);
     bind_parameters(context, function);
+    cg_scope_push(context);
     gen_function_body(context, function->body);
+    cg_scope_pop(context);
 
     fprintf(out, "\nLABEL %s\n", context->function_label);
     fprintf(out, "PUSHFRAME\n");

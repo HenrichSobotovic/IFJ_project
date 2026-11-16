@@ -186,6 +186,17 @@ char *cg_new_temp(CodeGenContext *context) {
     return tmp_name;
 }
 
+char *cg_snapshot_var(CodeGenContext *context, char *operand) {
+    if (operand != NULL && strncmp(operand, "LF@v$", 5) == 0) {
+        char *tmp = cg_new_temp(context);
+        not_null_check(tmp);
+        cg_printf(context, "MOVE %s %s\n", tmp, operand);
+        free(operand);
+        return tmp;
+    }
+    return operand;
+}
+
 void cg_defvars_clear(CodeGenDefvarList *list) {
     for (size_t idx = 0; idx < list->count; idx++) {
         free(list->names[idx]);

@@ -85,42 +85,6 @@ static char *promote_if_needed(CodeGenContext *context, char *val, DataType actu
     return val;
 }
 
-// integer division in ifjcode26 truncates towards minus infinity, so handle negative numbers
-static void gen_int_div(CodeGenContext *context, const char *dst, const char *left,
-                        const char *right) {
-    size_t id = cg_next_label(context);
-    char *neg_l = cg_new_temp(context);
-    char *neg_r = cg_new_temp(context);
-    char *abs_l = cg_new_temp(context);
-    char *abs_r = cg_new_temp(context);
-
-    // abs(left)
-    cg_printf(context, "LT %s %s int@0\n", neg_l, left);
-    cg_printf(context, "MOVE %s %s\n", abs_l, left);
-    cg_printf(context, "JUMPIFNEQ $div_l_pos_%zu %s bool@true\n", id, neg_l);
-    cg_printf(context, "SUB %s int@0 %s\n", abs_l, left);
-    cg_printf(context, "LABEL $div_l_pos_%zu\n", id);
-
-    // abs(right)
-    cg_printf(context, "LT %s %s int@0\n", neg_r, right);
-    cg_printf(context, "MOVE %s %s\n", abs_r, right);
-    cg_printf(context, "JUMPIFNEQ $div_r_pos_%zu %s bool@true\n", id, neg_r);
-    cg_printf(context, "SUB %s int@0 %s\n", abs_r, right);
-    cg_printf(context, "LABEL $div_r_pos_%zu\n", id);
-
-    cg_printf(context, "IDIV %s %s %s\n", dst, abs_l, abs_r);
-
-    // switch sign if neq
-    cg_printf(context, "JUMPIFEQ $div_end_%zu %s %s\n", id, neg_l, neg_r);
-    cg_printf(context, "SUB %s int@0 %s\n", dst, dst);
-    cg_printf(context, "LABEL $div_end_%zu\n", id);
-
-    free(neg_l);
-    free(neg_r);
-    free(abs_l);
-    free(abs_r);
-}
-
 static void gen_branch_to_dst(CodeGenContext *context, ASTNode *branch, const char *dst,
                               DataType target_type) {
     cg_scope_push(context);
@@ -252,7 +216,8 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
                                          expression_node->data.binary_op.left,
                                          expression_node->data.binary_op.right);
             }
-            char *left = gen_expression(context, expression_node->data.binary_op.left);
+            char *left = cg_snapshot_var(
+                context, gen_expression(context, expression_node->data.binary_op.left));
             char *right = gen_expression(context, expression_node->data.binary_op.right);
             DataType lt = expression_node->data.binary_op.left->value_type;
             DataType rt = expression_node->data.binary_op.right->value_type;
@@ -280,11 +245,8 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
                     cg_printf(context, "MUL %s %s %s\n", dst, left, right);
                     break;
                 case TOKEN_DIV:
-                    if (is_double) {
-                        cg_printf(context, "DIV %s %s %s\n", dst, left, right);
-                    } else {
-                        gen_int_div(context, dst, left, right);
-                    }
+                    cg_printf(context, "%s %s %s %s\n", is_double ? "DIV" : "IDIV", dst, left,
+                              right);
                     break;
                 case TOKEN_LT:
                     cg_printf(context, "LT %s %s %s\n", dst, left, right);
