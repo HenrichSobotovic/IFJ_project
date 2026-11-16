@@ -1,12 +1,12 @@
 /**
  * @file token.h
  * @brief header file for token management
- * @author ondrej pomietlo xpomieo00
+ * @author Ondrej Pomietlo (xpomieo00)
  * @date 1.10.2026
  */
 
-#ifndef Token_h
-#define Token_h
+#ifndef TOKEN_H
+#define TOKEN_H
 #include <stdbool.h>
 
 /**
@@ -48,7 +48,7 @@ typedef enum {
     TOKEN_IDENTIFIER,
     TOKEN_INT_LITERAL,
     TOKEN_STRING_LITERAL,
-    TOKEN_STR_INTERP_QOUTE,
+    TOKEN_STR_INTERP_QUOTE,
     TOKEN_STR_INTERP_VAR,
     TOKEN_STR_INTERP_EXPR_START,
     TOKEN_STR_INTERP_EXPR_END,
@@ -107,14 +107,24 @@ typedef struct {
     TokenType type;
     TokenAttribute attribute;
     int line;
-    int column;
 } Token;
 
 /**
- * @brief declaration of functions implemented in token.c for token management.
- *
+ * @brief initializes a token with default values.
+ * @param token pointer to the token to initialize.
  */
 void init_token(Token *token);
+
+/**
+ * @brief frees the memory allocated for a token.
+ * @param token pointer to the token to free.
+ */
 void free_token(Token *token);
+
+/**
+ * @brief converts a token type to its string representation.
+ * @param type the token type to convert.
+ * @return a string representing the token type.
+ */
 const char *token_type_to_string(TokenType type);
 #endif

@@ -74,7 +74,7 @@ static bool is_atom_start(TokenType type) {
         case TOKEN_STRING_LITERAL:
         case TOKEN_BOOL_LITERAL:
         case TOKEN_IDENTIFIER:
-        case TOKEN_STR_INTERP_QOUTE:
+        case TOKEN_STR_INTERP_QUOTE:
         case TOKEN_KW_IF:
             return true;
         default:
@@ -266,7 +266,7 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
     ASTNode *first_part = NULL;
     ASTNode *last_part = NULL;
 
-    while (current_token->type != TOKEN_STR_INTERP_QOUTE && current_token->type != TOKEN_EOF) {
+    while (current_token->type != TOKEN_STR_INTERP_QUOTE && current_token->type != TOKEN_EOF) {
         ASTNode *part = NULL;
         if (current_token->type == TOKEN_STRING_LITERAL) {
             part = create_string_literal_node(current_token->attribute.string_value);
@@ -327,7 +327,7 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
         }
     }
 
-    if (current_token->type != TOKEN_STR_INTERP_QOUTE) {
+    if (current_token->type != TOKEN_STR_INTERP_QUOTE) {
         if (first_part != NULL) {
             free_ast(first_part);
         }
@@ -478,7 +478,7 @@ static ASTNode *parse_primary_atom(Token *current_token) {
             free(name);
             break;
         }
-        case TOKEN_STR_INTERP_QOUTE:
+        case TOKEN_STR_INTERP_QUOTE:
             atom = parse_interpolated_string(current_token);
             break;
         case TOKEN_KW_IF:

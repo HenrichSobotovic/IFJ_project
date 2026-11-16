@@ -416,7 +416,7 @@ Token get_token(void) {
     // text of a multi-line interpolated string was returned, now return its closing quote
     if (interpolated_state == 7) {
         interpolated_state = 0;
-        token.type = TOKEN_STR_INTERP_QOUTE;
+        token.type = TOKEN_STR_INTERP_QUOTE;
         return token;
     }
 
@@ -702,7 +702,7 @@ Token get_token(void) {
             // is an error. The prefix s directly followed by '"' starts an interpolated string.
             case STATE_ID_KW:
                 if (c == '"' && dstr.length == 1 && dstr.str[0] == 's' && interpolated_state != 2) {
-                    token.type = TOKEN_STR_INTERP_QOUTE;
+                    token.type = TOKEN_STR_INTERP_QUOTE;
                     interpolated_state = 1;
                     free_string(&dstr);
                     return token;
@@ -1002,7 +1002,7 @@ Token get_token(void) {
                             ungetc(c, stdin);
                             return token;
                         }
-                        token.type = TOKEN_STR_INTERP_QOUTE;
+                        token.type = TOKEN_STR_INTERP_QUOTE;
                         interpolated_state = 0;
                         free_string(&dstr);
                         return token;
@@ -1061,7 +1061,7 @@ Token get_token(void) {
                                 return token;
                             }
                             interpolated_state = 0;
-                            token.type = TOKEN_STR_INTERP_QOUTE;
+                            token.type = TOKEN_STR_INTERP_QUOTE;
                             free_string(&dstr);
                             return token;
                         }

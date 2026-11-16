@@ -30,7 +30,7 @@ PrecSymbolGroup get_prec_symbol_group(TokenType token_type, bool is_unary) {
         case TOKEN_STRING_LITERAL:
         case TOKEN_BOOL_LITERAL:
         case TOKEN_IDENTIFIER:
-        case TOKEN_STR_INTERP_QOUTE:
+        case TOKEN_STR_INTERP_QUOTE:
         case TOKEN_KW_IF:
             return PREC_I;
         case TOKEN_PLUS:
