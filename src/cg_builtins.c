@@ -22,17 +22,17 @@
  * @brief maps a member written with dot notation to the name of the builtin function.
  * @return name of the builtin function, or NULL if the member is not a builtin.
  */
-static const char *member_to_builtin(const char *member_name) {
-    if (strcmp(member_name, "length") == 0) {
+static const char *member_to_builtin(const char *member_name, DataType receiver_type) {
+    if (strcmp(member_name, "length") == 0 && receiver_type == STRING) {
         return "strLength";
     }
     if (strcmp(member_name, "toString") == 0) {
         return "toStr";
     }
-    if (strcmp(member_name, "toInt") == 0) {
+    if (strcmp(member_name, "toInt") == 0 && receiver_type == DOUBLE) {
         return "toInt";
     }
-    if (strcmp(member_name, "floor") == 0) {
+    if (strcmp(member_name, "floor") == 0 && receiver_type == DOUBLE) {
         return "floor";
     }
     return NULL;
@@ -277,7 +277,8 @@ char *cg_gen_builtin(CodeGenContext *context, ASTNode *call_node) {
         name = call_node->data.func_call.name;
     } else if (call_node->type == AST_MEMBER_ACCESS &&
                call_node->data.member_access.arg_lists == NULL) {
-        name = member_to_builtin(call_node->data.member_access.member_name);
+        name = member_to_builtin(call_node->data.member_access.member_name,
+                                 call_node->data.member_access.object->value_type);
     }
 
     // not a builtin, the call is generated as a user function

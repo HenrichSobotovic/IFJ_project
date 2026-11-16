@@ -157,6 +157,11 @@ size_t cg_next_label(CodeGenContext *context);
 void not_null_check(const void *ptr);
 
 /**
+ * @brief checks whether the node is an expression or a call that has a value.
+ */
+bool cg_is_value_node(const ASTNode *node);
+
+/**
  * @brief generates a call of a user function or an extension method.
  * The receiver and the arguments are evaluated first, then they are passed in a new TF.
  * @return allocated operand with the result.
@@ -183,5 +188,13 @@ void cg_emit_builtin_subroutines(FILE *out);
 char *cg_gen_builtin(CodeGenContext *context, ASTNode *call_node);
 
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node);
+
+/**
+ * @brief generates an if whose branch results are stored into dst.
+ * Int result is converted to Double when target_type is Double, a branch ending with
+ * a non_value statement stores nil@nil, a branch ending with return stores nothing.
+ */
+void cg_gen_if_to_dst(CodeGenContext *context, ASTNode *if_node, const char *dst,
+                      DataType target_type);
 
 #endif  //  CODEGEN_INTERNAL_H

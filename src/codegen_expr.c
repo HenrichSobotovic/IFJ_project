@@ -135,16 +135,43 @@ static void gen_branch_to_dst(CodeGenContext *context, ASTNode *branch, const ch
         }
         result_node = stmt;
     }
-
-    char *val = gen_expression(context, result_node);
-    if (target_type == DOUBLE && result_node->value_type == INT) {
-        cg_printf(context, "INT2FLOAT %s %s\n", dst, val);
+    if (result_node->type == AST_IF_STATEMENT) {
+        cg_gen_if_to_dst(context, result_node, dst, target_type);
+    } else if (cg_is_value_node(result_node)) {
+        char *val = gen_expression(context, result_node);
+        if (target_type == DOUBLE && result_node->value_type == INT) {
+            cg_printf(context, "INT2FLOAT %s %s\n", dst, val);
+        } else {
+            cg_printf(context, "MOVE %s %s\n", dst, val);
+        }
+        free(val);
     } else {
-        cg_printf(context, "MOVE %s %s\n", dst, val);
+        gen_statement(context, result_node);
+        if (result_node->type != AST_RETURN) {
+            cg_printf(context, "MOVE %s nil@nil\n", dst);
+        }
     }
-    free(val);
-
     cg_scope_pop(context);
+}
+
+void cg_gen_if_to_dst(CodeGenContext *context, ASTNode *if_node, const char *dst,
+                      DataType target_type) {
+    const ASTIfStatement *if_stmt = &if_node->data.if_statement;
+    size_t id = cg_next_label(context);
+    char *cond = gen_expression(context, if_stmt->condition);
+
+    cg_printf(context, "JUMPIFEQ $if_else_%zu %s bool@false\n", id, cond);
+    free(cond);
+    gen_branch_to_dst(context, if_stmt->then_block, dst, target_type);
+    cg_printf(context, "JUMP $if_end_%zu\n", id);
+    cg_printf(context, "LABEL $if_else_%zu\n", id);
+
+    if (if_stmt->else_block != NULL) {
+        gen_branch_to_dst(context, if_stmt->else_block, dst, target_type);
+    } else {
+        cg_printf(context, "MOVE %s nil@nil\n", dst);
+    }
+    cg_printf(context, "LABEL $if_end_%zu\n", id);
 }
 
 char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
@@ -310,20 +337,8 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
             return acc;
         }
         case AST_IF_STATEMENT: {
-            const ASTIfStatement *if_stmt = &expression_node->data.if_statement;
-            size_t id = cg_next_label(context);
             char *dst = cg_new_temp(context);
-
-            char *cond = gen_expression(context, if_stmt->condition);
-            cg_printf(context, "JUMPIFEQ $if_else_%zu %s bool@false\n", id, cond);
-            free(cond);
-
-            gen_branch_to_dst(context, if_stmt->then_block, dst, expression_node->value_type);
-            cg_printf(context, "JUMP $if_end_%zu\n", id);
-            cg_printf(context, "LABEL $if_else_%zu\n", id);
-
-            gen_branch_to_dst(context, if_stmt->else_block, dst, expression_node->value_type);
-            cg_printf(context, "LABEL $if_end_%zu\n", id);
+            cg_gen_if_to_dst(context, expression_node, dst, expression_node->value_type);
             return dst;
         }
 

@@ -141,11 +141,23 @@ static void for_end_check(CodeGenContext *context, size_t id, const char *iterat
 }
 
 /**
+ * @brief returns the return type of the function, the inferred one if it is not declared.
+ */
+static DataType get_function_return_type(const ASTNode *function_node) {
+    const ASTFunctionDef *function_def = &function_node->data.function_def;
+
+    if (function_def->return_type_declared) {
+        return function_def->return_type;
+    }
+    return function_node->value_type;
+}
+
+/**
  * @brief stores the returned value into LF@%retval.
  * In a Unit function the value is evaluated only for its side effects and discarded.
  */
 static void store_return_value(CodeGenContext *context, ASTNode *expression_node) {
-    DataType return_type = context->current_function->data.function_def.return_type;
+    DataType return_type = get_function_return_type(context->current_function);
     char *value = checked_expression(context, expression_node);
 
     if (return_type != UNIT) {
@@ -155,10 +167,7 @@ static void store_return_value(CodeGenContext *context, ASTNode *expression_node
     free(value);
 }
 
-/**
- * @brief checks whether the node is an expression or a call that has a value.
- */
-static bool is_value_node(const ASTNode *node) {
+bool cg_is_value_node(const ASTNode *node) {
     switch (node->type) {
         case AST_BINARY_OP:
         case AST_FUNC_CALL:
@@ -181,9 +190,11 @@ static bool is_value_node(const ASTNode *node) {
  * @brief generates the last statement of the function body.
  */
 static void gen_result_statement(CodeGenContext *context, ASTNode *statement_node) {
-    DataType return_type = context->current_function->data.function_def.return_type;
+    DataType return_type = get_function_return_type(context->current_function);
 
-    if (return_type != UNIT && is_value_node(statement_node)) {
+    if (return_type != UNIT && statement_node->type == AST_IF_STATEMENT) {
+        cg_gen_if_to_dst(context, statement_node, "LF@%retval", return_type);
+    } else if (return_type != UNIT && cg_is_value_node(statement_node)) {
         store_return_value(context, statement_node);
     } else {
         gen_statement(context, statement_node);
@@ -365,6 +376,20 @@ char *cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
 
 void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
     switch (statement_node->type) {
+        case AST_BINARY_OP:
+        case AST_FUNC_CALL:
+        case AST_IDENTIFIER:
+        case AST_INTERPOLATED_STRING:
+        case AST_MEMBER_ACCESS:
+        case AST_UNARY_OP:
+            free(gen_expression(context, statement_node));
+            break;
+        case AST_LITERAL_BOOLEAN:
+        case AST_LITERAL_DOUBLE:
+        case AST_LITERAL_INT:
+        case AST_LITERAL_STRING:
+        case AST_LITERAL_UNIT:
+            break;
         case AST_BLOCK: {
             ASTNode *statement = statement_node->data.block.statements;
 
@@ -372,14 +397,6 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
                 gen_statement(context, statement);
                 statement = statement->next;
             }
-            break;
-        }
-        case AST_FUNC_CALL: {
-            free(cg_gen_call(context, statement_node));
-            break;
-        }
-        case AST_MEMBER_ACCESS: {
-            free(cg_gen_call(context, statement_node));
             break;
         }
         case AST_VAR_DEF: {
@@ -527,6 +544,7 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
             break;
         }
         default:
+            print_error(ERR_INTERNAL);
             break;
     }
 }
