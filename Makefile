@@ -16,7 +16,7 @@ check:
 build-check: check build
 
 format:
-	clang-format -i src/*.c
+	clang-format -i src/*
 
 clean:
 	rm -f $(TARGET)
