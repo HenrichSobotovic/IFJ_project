@@ -27,6 +27,11 @@
 #define INITIAL_INDENT_CAPACITY 16
 
 /**
+ * @brief frees the indentation stack and resets it to the empty state.
+ */
+static void indent_free(void);
+
+/**
  * @brief inicialization of empty dynamic string.
  * @param dstr pointer to the dynamic string structure to initialize.
  * @return true on success, false if malloc fails.
@@ -205,6 +210,7 @@ static bool is_identificator_char(int c) {
  */
 static void lexical_error(DynamicString *dstr) {
     free_string(dstr);
+    indent_free();
     print_error(ERR_LEXICAL);
 }
 
@@ -291,6 +297,12 @@ static int indent_top = -1;
  * @param level number of spaces of the new level.
  */
 static void indent_push(int level) {
+    static bool cleanup_registered = false;
+    if (!cleanup_registered) {
+        atexit(indent_free);
+        cleanup_registered = true;
+    }
+
     if (indent_top + 1 >= indent_capacity) {
         int new_capacity;
         if (indent_capacity == 0) {
@@ -316,9 +328,6 @@ static int indent_level(void) {
     return (indent_stack[indent_top]);
 }
 
-/**
- * @brief frees the indentation stack and resets it to the empty state.
- */
 static void indent_free(void) {
     free(indent_stack);
     indent_stack = NULL;
@@ -699,9 +708,10 @@ Token get_token(void) {
 
             // Reads the name of an identifier. Ends on the first character which is not a letter,
             // digit or '_' and returns a keyword, true/false literal or an identifier. A lone '_'
-            // is an error. The prefix s directly followed by '"' starts an interpolated string.
+            // is an error. The prefix "s" directly followed by '"' starts an interpolated string.
             case STATE_ID_KW:
-                if (c == '"' && dstr.length == 1 && dstr.str[0] == 's' && interpolated_state != 2) {
+                if (c == '"' && dstr.length == 1 && dstr.str[0] == 's' && interpolated_state != 2 &&
+                    interpolated_state != 5) {
                     token.type = TOKEN_STR_INTERP_QUOTE;
                     interpolated_state = 1;
                     free_string(&dstr);
@@ -1301,6 +1311,11 @@ Token get_token(void) {
                                 free_string(&dstr);
                                 return token;
                             }
+                        } else if (comment_has_newline && paren_depth > 0) {
+                            paren_line_start = true;
+                            paren_indent = 0;
+                            paren_tab = false;
+                            state = STATE_START;
                         } else {
                             state = STATE_START;
                         }
