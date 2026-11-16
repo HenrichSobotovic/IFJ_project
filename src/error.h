@@ -23,6 +23,7 @@
 
 /**
  * @brief function responsible for printing error codes in stderr
+ * @param error_code the error code to print
  */
 void print_error(int error_code);
 
