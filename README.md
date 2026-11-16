@@ -79,5 +79,5 @@ tables and IFJcode26 code generation.
 
 * Ondrej Pomietlo — `xpomieo00`
 * Matej Sedliak — `xsedlim00`
-* Henrich Sobotovic — `xsoboth00`
+* Henrich Sobotovič — `xsoboth00`
 * Filip Šimor — `xsimorf00`
