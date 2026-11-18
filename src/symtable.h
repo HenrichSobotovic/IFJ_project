@@ -1,4 +1,5 @@
 /**
+ * @file    symtable.h
  * @author  Henrich Sobotovic (xsoboth00)
  * @date    3.10.2026
  * @brief   The header file for symtable, defining the vocabulary
@@ -15,18 +16,7 @@
 /**
  * @brief Data types supported by IFJ26 symbols.
  */
-typedef enum {
-    INT,
-    DOUBLE,
-    STRING,
-    DATA_TYPE_INT = INT,
-    DATA_TYPE_DOUBLE = DOUBLE,
-    DATA_TYPE_STRING = STRING,
-    UNIT,
-    ANY,
-    BOOLEAN,
-    UNKNOWN
-} DataType;
+typedef enum { INT, DOUBLE, STRING, UNIT, ANY, BOOLEAN, UNKNOWN } DataType;
 
 /**
  * @brief Kinds of symbols stored in a symbol table.
@@ -34,8 +24,6 @@ typedef enum {
 typedef enum {
     VARIABLE,
     FUNCTION,
-    SYMBOL_VARIABLE = VARIABLE,
-    SYMBOL_FUNCTION = FUNCTION
 } SymbolType;
 
 /**
@@ -239,12 +227,12 @@ void scope_destroy(ScopeStack *stack);
  * @param key Symbol name.
  * @param data_type Variable data type.
  * @param is_mutable Whether variable can be modified.
- * @return `true` on success, `false` for duplicate, invalid input, or allocation failure.
+ * @return Result code for the insertion.
  */
 SymResult symtable_add_var(ScopeStack *stack, const char *key, DataType data_type, bool is_mutable);
 
 /**
- * @brief Adds function symbol to current scope.
+ * @brief Adds function symbol to the global scope.
  * @param stack Scope stack receiving the symbol.
  * @param key Function name.
  * @param return_type Function return data type.

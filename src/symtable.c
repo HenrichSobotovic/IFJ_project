@@ -1,9 +1,8 @@
 /**
- * @file symtable.c
- * @brief Implementation of the symbol table and scope management.
- *
- * @author Henrich Sobotovic (xsoboth00)
- * @date 3.10.2026
+ * @file    symtable.c
+ * @brief   Implementation of the symbol table and scope management.
+ * @author  Henrich Sobotovic (xsoboth00)
+ * @date    3.10.2026
  */
 
 #include "symtable.h"
@@ -483,9 +482,6 @@ bool scope_init(ScopeStack *stack) {
     return scope_push(stack);
 }
 
-/**
- * @brief Creates a borrowed view of the global scope.
- */
 bool scope_global_view(const ScopeStack *source, ScopeStack *view) {
     if (source == NULL || source->top == NULL || view == NULL || source == view ||
         view->top != NULL) {
