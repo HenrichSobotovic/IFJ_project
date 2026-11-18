@@ -37,7 +37,7 @@ typedef struct SemanticCallGraph SemanticCallGraph;
  */
 typedef struct {
     ScopeStack *scopes;
-    const ASTNode *program;
+    ASTNode *program;
     const SemanticFunctionFrame *active_function;
     SemanticCallGraph *call_graph;
 } SemanticContext;
@@ -95,41 +95,40 @@ DataType semantic_unary_result_type(TokenType op, DataType operand);
 /**
  * @brief Analyzes an expression and returns its data type.
  */
-DataType semantic_analyze_expression(const ASTNode *node, SemanticContext *context);
+DataType semantic_analyze_expression(ASTNode *node, SemanticContext *context);
 /**
  * @brief Checks an assignment and returns its type compatibility.
  */
-TypeCompatibility semantic_analyze_assignment(const ASTNode *node, SemanticContext *context);
+TypeCompatibility semantic_analyze_assignment(ASTNode *node, SemanticContext *context);
 /**
  * @brief Checks a variable definition and registers its symbol.
  * @return Compatibility of the initializer with the variable type.
  */
-TypeCompatibility semantic_analyze_var_definition(const ASTNode *node, SemanticContext *context);
+TypeCompatibility semantic_analyze_var_definition(ASTNode *node, SemanticContext *context);
 /**
  * @brief Analyzes a block and returns its last statement type.
  */
-DataType semantic_analyze_block(const ASTNode *node, SemanticContext *context, bool value_required);
+DataType semantic_analyze_block(ASTNode *node, SemanticContext *context, bool value_required);
 /**
  * @brief Analyzes a statement and returns its result type.
  */
-DataType semantic_analyze_statement(const ASTNode *node, SemanticContext *context,
-                                    bool value_required);
+DataType semantic_analyze_statement(ASTNode *node, SemanticContext *context, bool value_required);
 /**
  * @brief Analyzes a body in its own scope and returns its type.
  */
-DataType semantic_analyze_body(const ASTNode *node, SemanticContext *context, bool value_required);
+DataType semantic_analyze_body(ASTNode *node, SemanticContext *context, bool value_required);
 /**
  * @brief Checks a while condition and analyzes its body.
  */
-void semantic_analyze_while(const ASTNode *node, SemanticContext *context);
+void semantic_analyze_while(ASTNode *node, SemanticContext *context);
 /**
  * @brief Checks an if and determines its type when a value is required.
  */
-DataType semantic_analyze_if(const ASTNode *node, SemanticContext *context, bool value_required);
+DataType semantic_analyze_if(ASTNode *node, SemanticContext *context, bool value_required);
 /**
  * @brief Checks a for range, iterator, guards and body.
  */
-void semantic_analyze_for(const ASTNode *node, SemanticContext *context);
+void semantic_analyze_for(ASTNode *node, SemanticContext *context);
 /**
  * @brief Registers a function signature without analyzing its body.
  */
@@ -146,7 +145,7 @@ void semantic_analyze_functions(SemanticContext *context);
 /**
  * @brief Checks an explicit return against the enclosing function type.
  */
-void semantic_analyze_return(const ASTNode *node, SemanticContext *context);
+void semantic_analyze_return(ASTNode *node, SemanticContext *context);
 
 /**
  * @brief Initializes symbols, checks the program and returns its entry function.
@@ -154,6 +153,6 @@ void semantic_analyze_return(const ASTNode *node, SemanticContext *context);
  * @param scopes Empty, zero-initialized stack; the caller destroys it after use.
  * @return Borrowed pointer to the entry function in the AST.
  */
-const ASTNode *semantic_analyze_program(const ASTNode *program, ScopeStack *scopes);
+ASTNode *semantic_analyze_program(ASTNode *program, ScopeStack *scopes);
 
 #endif
