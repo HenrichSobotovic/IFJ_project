@@ -5,10 +5,13 @@
 
 #define _GNU_SOURCE
 #include <assert.h>
+#include <fcntl.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "../src/ast.h"
@@ -110,6 +113,9 @@ static void test_expr_table_symbol_groups(void) {
     TEST_ASSERT(get_prec_symbol_group(TOKEN_BOOL_LITERAL, false) == PREC_I,
                 "BOOL_LITERAL is PREC_I");
     TEST_ASSERT(get_prec_symbol_group(TOKEN_IDENTIFIER, false) == PREC_I, "IDENTIFIER is PREC_I");
+    TEST_ASSERT(get_prec_symbol_group(TOKEN_STR_INTERP_QUOTE, false) == PREC_I,
+                "STR_INTERP_QUOTE is PREC_I");
+    TEST_ASSERT(get_prec_symbol_group(TOKEN_KW_IF, true) == PREC_I, "Unary KW_IF is PREC_I");
 
     // Unary vs binary operators
     TEST_ASSERT(get_prec_symbol_group(TOKEN_NOT, false) == PREC_UNARY, "NOT is PREC_UNARY");
@@ -170,15 +176,26 @@ static void test_expr_table_precedence_rules(void) {
     TEST_ASSERT(get_prec_table_symbol(PREC_UNARY, PREC_UNARY) == '<',
                 "UNARY < UNARY (right-assoc)");
 
-    // Non-associativity of relational operators and left-associativity of equality operators
     // Non-associativity of relational and equality operators
     TEST_ASSERT(get_prec_table_symbol(PREC_REL, PREC_REL) == 'E', "REL vs REL is ERROR");
-    TEST_ASSERT(get_prec_table_symbol(PREC_EQ, PREC_EQ) == '>', "EQ > EQ (left-assoc)");
     TEST_ASSERT(get_prec_table_symbol(PREC_EQ, PREC_EQ) == 'E', "EQ vs EQ is ERROR");
 
     // Relational has higher precedence than Equality
     TEST_ASSERT(get_prec_table_symbol(PREC_REL, PREC_EQ) == '>', "REL > EQ (reduce REL)");
     TEST_ASSERT(get_prec_table_symbol(PREC_EQ, PREC_REL) == '<', "EQ < REL (shift REL)");
+
+    // Logical AND and OR precedence & left-associativity
+    TEST_ASSERT(get_prec_table_symbol(PREC_EQ, PREC_AND) == '>', "EQ > AND (reduce EQ)");
+    TEST_ASSERT(get_prec_table_symbol(PREC_AND, PREC_EQ) == '<', "AND < EQ (shift EQ)");
+    TEST_ASSERT(get_prec_table_symbol(PREC_AND, PREC_AND) == '>', "AND > AND (left-assoc)");
+    TEST_ASSERT(get_prec_table_symbol(PREC_AND, PREC_OR) == '>', "AND > OR (reduce AND)");
+    TEST_ASSERT(get_prec_table_symbol(PREC_OR, PREC_AND) == '<', "OR < AND (shift AND)");
+    TEST_ASSERT(get_prec_table_symbol(PREC_OR, PREC_OR) == '>', "OR > OR (left-assoc)");
+
+    // Invalid adjacent operand / paren combinations
+    TEST_ASSERT(get_prec_table_symbol(PREC_I, PREC_I) == 'E', "I vs I is ERROR");
+    TEST_ASSERT(get_prec_table_symbol(PREC_I, PREC_LPAREN) == 'E', "I vs LPAREN is ERROR");
+    TEST_ASSERT(get_prec_table_symbol(PREC_RPAREN, PREC_I) == 'E', "RPAREN vs I is ERROR");
 
     // Parentheses matching
     TEST_ASSERT(get_prec_table_symbol(PREC_LPAREN, PREC_RPAREN) == '=',
@@ -280,6 +297,26 @@ static void test_expr_stack_memory_cleanup(void) {
     // expr_stack_free should recursively free AST and token string without leaks
     expr_stack_free(&stack);
     TEST_ASSERT(stack.top == NULL, "Stack top is NULL after free");
+
+    // Defensive NULL and terminal-less stack handling
+    expr_stack_init(NULL);
+    expr_stack_free(NULL);
+    TEST_ASSERT(expr_stack_top(NULL) == NULL, "top(NULL) is NULL");
+    TEST_ASSERT(!expr_stack_pop(NULL), "pop(NULL) returns false");
+    TEST_ASSERT(!expr_stack_pop(&stack), "pop(empty) returns false");
+    TEST_ASSERT(!expr_stack_push(NULL, item_nonterm), "push(NULL) returns false");
+    TEST_ASSERT(expr_stack_find_top_term(NULL) == NULL, "find_top_term(NULL) is NULL");
+    TEST_ASSERT(!expr_stack_insert_shift_after_top_term(NULL), "insert_shift(NULL) returns false");
+
+    // Stack with only a nonterminal (no terminal)
+    ASTNode *only_nonterm = create_int_literal_node(7);
+    ExprStackItem only_item = {.type = EXPR_STACK_NONTERM, .ast_node = only_nonterm};
+    TEST_ASSERT(expr_stack_push(&stack, only_item), "Push single nonterm");
+    TEST_ASSERT(expr_stack_find_top_term(&stack) == NULL,
+                "find_top_term returns NULL when no terminal present");
+    TEST_ASSERT(!expr_stack_insert_shift_after_top_term(&stack),
+                "insert_shift fails when no terminal present");
+    expr_stack_free(&stack);
 }
 
 /* ========================================================================= */
@@ -412,6 +449,17 @@ static void test_parser_arithmetic_precedence(void) {
                 "Left.Right is 4");
     TEST_ASSERT(ast != NULL && ast->data.binary_op.right->data.int_val == 2, "Right is 2");
     free_ast(ast);
+
+    // Left associativity of division: 20 / 4 / 2 -> (20 / 4) / 2
+    ast = parse_expression_from_string("20 / 4 / 2\n", NULL);
+    TEST_ASSERT(ast != NULL, "Parse '20 / 4 / 2'");
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP && ast->data.binary_op.op == TOKEN_DIV,
+                "Root is DIV");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.left->type == AST_BINARY_OP &&
+                    ast->data.binary_op.left->data.binary_op.op == TOKEN_DIV,
+                "Left is DIV");
+    TEST_ASSERT(ast != NULL && ast->data.binary_op.right->data.int_val == 2, "Right is 2");
+    free_ast(ast);
 }
 
 static void test_parser_unary_operators(void) {
@@ -446,6 +494,19 @@ static void test_parser_unary_operators(void) {
     TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP, "Root is binary op");
     TEST_ASSERT(ast != NULL && ast->data.binary_op.op == TOKEN_MUL, "Op is MUL");
     TEST_ASSERT(ast != NULL && ast->data.binary_op.left->type == AST_UNARY_OP, "Left is unary op");
+    free_ast(ast);
+
+    // Unary plus: +5 and 1 + +2
+    ast = parse_expression_from_string("+5\n", NULL);
+    TEST_ASSERT(ast != NULL && ast->type == AST_UNARY_OP && ast->data.unary_op.op == TOKEN_PLUS,
+                "Parse '+5' as unary PLUS");
+    free_ast(ast);
+
+    ast = parse_expression_from_string("1 + +2\n", NULL);
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP && ast->data.binary_op.op == TOKEN_PLUS &&
+                    ast->data.binary_op.right->type == AST_UNARY_OP &&
+                    ast->data.binary_op.right->data.unary_op.op == TOKEN_PLUS,
+                "Parse '1 + +2' as binary + unary PLUS");
     free_ast(ast);
 }
 
@@ -544,6 +605,45 @@ static void test_parser_outer_delimiters(void) {
     TEST_ASSERT(trailing_token.type == TOKEN_KW_DO, "Trailing token is KW_DO");
     free_ast(ast);
     free_token(&trailing_token);
+
+    // Contextual for-loop delimiters 'to', 'until', 'by'
+    ast = parse_expression_from_string("1 + 2 to 10\n", &trailing_token);
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP && ast->data.binary_op.op == TOKEN_PLUS,
+                "Parse '1 + 2 to 10' terminates at 'to'");
+    TEST_ASSERT(trailing_token.type == TOKEN_IDENTIFIER &&
+                    strcmp(trailing_token.attribute.string_value, "to") == 0,
+                "Trailing token is identifier 'to'");
+    free_ast(ast);
+    free_token(&trailing_token);
+
+    ast = parse_expression_from_string("a until n\n", &trailing_token);
+    TEST_ASSERT(ast != NULL && ast->type == AST_IDENTIFIER,
+                "Parse 'a until n' terminates at 'until'");
+    TEST_ASSERT(trailing_token.type == TOKEN_IDENTIFIER &&
+                    strcmp(trailing_token.attribute.string_value, "until") == 0,
+                "Trailing token is identifier 'until'");
+    free_ast(ast);
+    free_token(&trailing_token);
+
+    ast = parse_expression_from_string("limit by 2\n", &trailing_token);
+    TEST_ASSERT(ast != NULL && ast->type == AST_IDENTIFIER,
+                "Parse 'limit by 2' terminates at 'by'");
+    TEST_ASSERT(trailing_token.type == TOKEN_IDENTIFIER &&
+                    strcmp(trailing_token.attribute.string_value, "by") == 0,
+                "Trailing token is identifier 'by'");
+    free_ast(ast);
+    free_token(&trailing_token);
+
+    // 'to', 'until', 'by' remain valid identifiers in operand position or inside parens
+    ast = parse_expression_from_string("to + until * by\n", NULL);
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP && ast->data.binary_op.op == TOKEN_PLUS,
+                "Parse 'to + until * by' as variable identifiers");
+    free_ast(ast);
+
+    ast = parse_expression_from_string("(1 + to)\n", NULL);
+    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP && ast->data.binary_op.op == TOKEN_PLUS,
+                "Parse '(1 + to)' with 'to' inside parens");
+    free_ast(ast);
 }
 
 static void test_parser_syntax_errors(void) {
@@ -565,14 +665,13 @@ static void test_parser_syntax_errors(void) {
     ast = parse_expression_from_string("a < b < c\n", NULL);
     TEST_ASSERT(ast == NULL, "Reject 'a < b < c' (non-associative chaining)");
 
-    // Left-associative equality chaining: 'a == b == c'
     // Non-associative equality chaining: 'a == b == c'
     ast = parse_expression_from_string("a == b == c\n", NULL);
-    TEST_ASSERT(ast != NULL, "Accept left-associative 'a == b == c'");
-    TEST_ASSERT(ast != NULL && ast->type == AST_BINARY_OP && ast->data.binary_op.op == TOKEN_EQ,
-                "Root is EQ");
-    free_ast(ast);
     TEST_ASSERT(ast == NULL, "Reject 'a == b == c' (non-associative chaining)");
+
+    // Non-associative mixed relational chaining: 'a < b <= c'
+    ast = parse_expression_from_string("a < b <= c\n", NULL);
+    TEST_ASSERT(ast == NULL, "Reject 'a < b <= c' (non-associative chaining)");
 
     // Non-associative inequality chaining: 'a != b != c'
     ast = parse_expression_from_string("a != b != c\n", NULL);
@@ -585,6 +684,23 @@ static void test_parser_syntax_errors(void) {
     // Missing else branch in if-expression
     ast = parse_expression_from_string("if x > 0 then 1\n", NULL);
     TEST_ASSERT(ast == NULL, "Reject 'if x > 0 then 1' (missing else in expression)");
+
+    // Same-line trailing comma in call arguments
+    ast = parse_expression_from_string("foo(1, )\n", NULL);
+    TEST_ASSERT(ast == NULL, "Reject 'foo(1, )' (same-line trailing comma)");
+
+    // Empty input / stray RPAREN / trailing dot / missing operator after unit
+    ast = parse_expression_from_string("\n", NULL);
+    TEST_ASSERT(ast == NULL, "Reject empty expression");
+
+    ast = parse_expression_from_string(")\n", NULL);
+    TEST_ASSERT(ast == NULL, "Reject stray ')'");
+
+    ast = parse_expression_from_string("x.\n", NULL);
+    TEST_ASSERT(ast == NULL, "Reject trailing '.'");
+
+    ast = parse_expression_from_string("() 1\n", NULL);
+    TEST_ASSERT(ast == NULL, "Reject '() 1'");
 }
 
 /* ========================================================================= */
@@ -661,6 +777,16 @@ static void test_parser_function_calls(void) {
     TEST_ASSERT(unit_arg != NULL && unit_arg->type == AST_LITERAL_UNIT,
                 "Argument is AST_LITERAL_UNIT");
     free_ast(ast);
+
+    // Trailing comma before newline and ')' (Spec 1.2)
+    ast = parse_expression_from_string("foo(1,\n  2,\n  )\n", NULL);
+    TEST_ASSERT(ast != NULL && ast->type == AST_FUNC_CALL,
+                "Parse 'foo(1,\\n  2,\\n  )' with newline trailing comma");
+    ASTNode *tc_arg1 = ast ? ast->data.func_call.arg_lists->data.arg_list.arguments : NULL;
+    ASTNode *tc_arg2 = tc_arg1 ? tc_arg1->next : NULL;
+    TEST_ASSERT(tc_arg1 != NULL && tc_arg2 != NULL && tc_arg2->next == NULL,
+                "Trailing comma call has exactly 2 arguments");
+    free_ast(ast);
 }
 
 static void test_parser_member_access(void) {
@@ -729,6 +855,24 @@ static void test_parser_member_access(void) {
         plus_arg != NULL && plus_arg->type == AST_LITERAL_INT && plus_arg->data.int_val == 12,
         "Argument is 12");
     free_ast(ast);
+
+    // Combined postfix chain: foo(1).bar(2)(3).baz
+    ast = parse_expression_from_string("foo(1).bar(2)(3).baz\n", NULL);
+    TEST_ASSERT(ast != NULL && ast->type == AST_MEMBER_ACCESS &&
+                    !strcmp(ast->data.member_access.member_name, "baz") &&
+                    ast->data.member_access.arg_lists == NULL,
+                "Outer postfix member is '.baz'");
+    ASTNode *mid = ast ? ast->data.member_access.object : NULL;
+    TEST_ASSERT(mid != NULL && mid->type == AST_MEMBER_ACCESS &&
+                    !strcmp(mid->data.member_access.member_name, "bar") &&
+                    mid->data.member_access.arg_lists != NULL &&
+                    mid->data.member_access.arg_lists->next != NULL,
+                "Middle postfix member is '.bar(2)(3)' with 2 arg lists");
+    ASTNode *base = mid ? mid->data.member_access.object : NULL;
+    TEST_ASSERT(
+        base != NULL && base->type == AST_FUNC_CALL && !strcmp(base->data.func_call.name, "foo"),
+        "Base postfix node is 'foo(1)'");
+    free_ast(ast);
 }
 
 static void test_parser_interpolated_strings(void) {
@@ -776,6 +920,12 @@ static void test_parser_interpolated_strings(void) {
     TEST_ASSERT(ast != NULL && ast->data.binary_op.left->type == AST_INTERPOLATED_STRING,
                 "Left is interp string");
     free_ast(ast);
+
+    // Multiline interpolated string
+    ast = parse_expression_from_string("s\"\"\"hello\n$name ${1 + 2}\"\"\"\n", NULL);
+    TEST_ASSERT(ast != NULL && ast->type == AST_INTERPOLATED_STRING,
+                "Parse multiline interpolated string");
+    free_ast(ast);
 }
 
 static void test_parser_if_expressions(void) {
@@ -819,13 +969,63 @@ static void test_parser_if_expressions(void) {
                     ast->data.if_statement.else_block->type == AST_LITERAL_UNIT,
                 "Else branch is AST_LITERAL_UNIT");
     free_ast(ast);
+
+    // Multiline/indented if-else-if expression
+    ast = parse_expression_from_string(
+        "if x < 0 then\n  0 - x\nelse if x == 0 then\n  0\nelse\n  x\n", NULL);
+    TEST_ASSERT(ast != NULL && ast->type == AST_IF_STATEMENT &&
+                    ast->data.if_statement.else_block != NULL &&
+                    ast->data.if_statement.else_block->type == AST_IF_STATEMENT,
+                "Parse multiline if / else-if / else expression");
+    free_ast(ast);
+}
+
+static bool is_running_under_valgrind(void) {
+    if (getenv("IFJ_IN_VALGRIND") != NULL) {
+        return true;
+    }
+    const char *ld_preload = getenv("LD_PRELOAD");
+    return ld_preload != NULL &&
+           (strstr(ld_preload, "valgrind") != NULL || strstr(ld_preload, "vgpreload") != NULL);
+}
+
+static void test_valgrind_memory_check(const char *prog_path) {
+    printf("Running test_valgrind_memory_check...\n");
+    TEST_ASSERT(prog_path != NULL, "argv[0] is non-NULL for valgrind check");
+    if (prog_path == NULL) {
+        return;
+    }
+
+    fflush(NULL);
+    pid_t pid = fork();
+    TEST_ASSERT(pid >= 0, "fork for valgrind check succeeded");
+    if (pid < 0) {
+        return;
+    }
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDOUT_FILENO);
+            close(devnull);
+        }
+        setenv("IFJ_IN_VALGRIND", "1", 1);
+        execlp("valgrind", "valgrind", "-q", "--leak-check=full", "--show-leak-kinds=all",
+               "--errors-for-leak-kinds=all", "--error-exitcode=42", prog_path, (char *)NULL);
+        _exit(127);
+    }
+
+    int status = 0;
+    waitpid(pid, &status, 0);
+    TEST_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "Valgrind memory and leak check passed with 0 errors");
 }
 
 /* ========================================================================= */
 /*                                MAIN                                       */
 /* ========================================================================= */
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc;
     printf("=== RUNNING EXPRESSION PARSER UNIT TESTS ===\n\n");
 
     // 1. Table tests
@@ -849,6 +1049,11 @@ int main(void) {
     test_parser_member_access();
     test_parser_interpolated_strings();
     test_parser_if_expressions();
+
+    // 5. Valgrind memory check
+    if (!is_running_under_valgrind()) {
+        test_valgrind_memory_check(argv[0]);
+    }
 
     printf("\n=== SUMMARY: %d/%d tests passed (%d failed) ===\n", tests_passed, tests_run,
            tests_failed);
