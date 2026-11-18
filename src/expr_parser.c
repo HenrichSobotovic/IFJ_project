@@ -1,6 +1,6 @@
 /**
- * @author ondrej pomietlo xpomieo00
  * @file expr_parser.c
+ * @author Ondrej Pomietlo (xpomieo00)
  * @brief implementation of the expression parser.
  * @date 07-10-2026
  */
@@ -11,23 +11,46 @@
 #include <string.h>
 
 #include "ast.h"
+#include "error.h"
 #include "expr_stack.h"
 #include "expr_table.h"
 #include "lexer.h"
 #include "parser.h"
 
+/**
+ * @brief Frees the expression stack and terminates with ERR_INTERNAL (99).
+ * @param stack Pointer to the expression stack to clean up.
+ */
+static void expr_internal_error(ExprStack *stack) {
+    expr_stack_free(stack);
+    print_error(ERR_INTERNAL);
+}
+
+/**
+ * @brief duplicates a string by allocating memory and copying the content.
+ * @param str the string to duplicate.
+ * @return a pointer to the duplicated string, or NULL if allocation fails.
+ */
 static char *duplicate_string(const char *str) {
     if (str == NULL) {
         return NULL;
     }
     size_t len = strlen(str);
     char *copy = malloc(len + 1);
-    if (copy != NULL) {
-        memcpy(copy, str, len + 1);
+    if (copy == NULL) {
+        print_error(ERR_INTERNAL);
+        return NULL;
     }
+    memcpy(copy, str, len + 1);
+
     return copy;
 }
 
+/**
+ * @brief checks if the token is a unary operator
+ * @param type the token type
+ * @return true if the token is a unary operator, false otherwise
+ */
 static bool is_unary_operator(TokenType type) {
     switch (type) {
         case TOKEN_MINUS:
@@ -38,6 +61,7 @@ static bool is_unary_operator(TokenType type) {
             return false;
     }
 }
+
 /**
  * @brief checks if the token is a binary operator
  * @param type the token type
@@ -62,6 +86,7 @@ static bool is_binary_operator(TokenType type) {
             return false;
     }
 }
+
 /**
  * @brief checks if the token starts an operand
  * @param type the token type
@@ -74,13 +99,14 @@ static bool is_atom_start(TokenType type) {
         case TOKEN_STRING_LITERAL:
         case TOKEN_BOOL_LITERAL:
         case TOKEN_IDENTIFIER:
-        case TOKEN_STR_INTERP_QOUTE:
+        case TOKEN_STR_INTERP_QUOTE:
         case TOKEN_KW_IF:
             return true;
         default:
             return false;
     }
 }
+
 /**
  * @brief parses argument lists as (list1)(list2)
  * @param current_token the current token
@@ -180,9 +206,9 @@ static ASTNode *parse_argument_lists(Token *current_token) {
             last_list = list_node;
         }
     }
-
     return first_list;
 }
+
 /**
  * @brief parses postfix chain needed for method calls handles A.b, (A.b).c and method calls
  * @param base the base of the postfix chain
@@ -254,6 +280,7 @@ static ASTNode *parse_postfix_chain(ASTNode *base, Token *current_token) {
     }
     return base;
 }
+
 /**
  * @brief parses interpolated string
  * @param current_token the current token
@@ -266,7 +293,7 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
     ASTNode *first_part = NULL;
     ASTNode *last_part = NULL;
 
-    while (current_token->type != TOKEN_STR_INTERP_QOUTE && current_token->type != TOKEN_EOF) {
+    while (current_token->type != TOKEN_STR_INTERP_QUOTE && current_token->type != TOKEN_EOF) {
         ASTNode *part = NULL;
         if (current_token->type == TOKEN_STRING_LITERAL) {
             part = create_string_literal_node(current_token->attribute.string_value);
@@ -327,7 +354,7 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
         }
     }
 
-    if (current_token->type != TOKEN_STR_INTERP_QOUTE) {
+    if (current_token->type != TOKEN_STR_INTERP_QUOTE) {
         if (first_part != NULL) {
             free_ast(first_part);
         }
@@ -339,6 +366,7 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
 
     return create_interpolated_string_node(first_part);
 }
+
 /**
  * @brief parses if expression
  * @param current_token the current token
@@ -364,11 +392,13 @@ static ASTNode *parse_if_expression(Token *current_token) {
     if (current_token->type == TOKEN_EOL) {
         free_token(current_token);
         *current_token = get_next_token();
-        if (current_token->type == TOKEN_INDENT) {
-            indented_then = true;
-            free_token(current_token);
-            *current_token = get_next_token();
+        if (current_token->type != TOKEN_INDENT) {
+            free_ast(cond);
+            return NULL;
         }
+        indented_then = true;
+        free_token(current_token);
+        *current_token = get_next_token();
     }
 
     ASTNode *then_branch = parse_expression_ast(current_token);
@@ -378,14 +408,17 @@ static ASTNode *parse_if_expression(Token *current_token) {
     }
 
     if (indented_then) {
-        if (current_token->type == TOKEN_EOL) {
+        while (current_token->type == TOKEN_EOL) {
             free_token(current_token);
             *current_token = get_next_token();
         }
-        if (current_token->type == TOKEN_DEDENT) {
-            free_token(current_token);
-            *current_token = get_next_token();
+        if (current_token->type != TOKEN_DEDENT) {
+            free_ast(cond);
+            free_ast(then_branch);
+            return NULL;
         }
+        free_token(current_token);
+        *current_token = get_next_token();
     }
 
     if (current_token->type == TOKEN_EOL) {
@@ -405,11 +438,14 @@ static ASTNode *parse_if_expression(Token *current_token) {
     if (current_token->type == TOKEN_EOL) {
         free_token(current_token);
         *current_token = get_next_token();
-        if (current_token->type == TOKEN_INDENT) {
-            indented_else = true;
-            free_token(current_token);
-            *current_token = get_next_token();
+        if (current_token->type != TOKEN_INDENT) {
+            free_ast(cond);
+            free_ast(then_branch);
+            return NULL;
         }
+        indented_else = true;
+        free_token(current_token);
+        *current_token = get_next_token();
     }
 
     ASTNode *else_branch = parse_expression_ast(current_token);
@@ -420,18 +456,23 @@ static ASTNode *parse_if_expression(Token *current_token) {
     }
 
     if (indented_else) {
-        if (current_token->type == TOKEN_EOL) {
+        while (current_token->type == TOKEN_EOL) {
             free_token(current_token);
             *current_token = get_next_token();
         }
-        if (current_token->type == TOKEN_DEDENT) {
-            free_token(current_token);
-            *current_token = get_next_token();
+        if (current_token->type != TOKEN_DEDENT) {
+            free_ast(cond);
+            free_ast(then_branch);
+            free_ast(else_branch);
+            return NULL;
         }
+        free_token(current_token);
+        *current_token = get_next_token();
     }
 
     return create_if_node(cond, then_branch, else_branch);
 }
+
 /**
  * @brief parses primary atom (parenthesis, literals, identifiers, if expression, interpolated
  * string)
@@ -478,7 +519,7 @@ static ASTNode *parse_primary_atom(Token *current_token) {
             free(name);
             break;
         }
-        case TOKEN_STR_INTERP_QOUTE:
+        case TOKEN_STR_INTERP_QUOTE:
             atom = parse_interpolated_string(current_token);
             break;
         case TOKEN_KW_IF:
@@ -495,6 +536,12 @@ static ASTNode *parse_primary_atom(Token *current_token) {
     return parse_postfix_chain(atom, current_token);
 }
 
+/**
+ * @brief cleans up the handle by freeing any allocated AST nodes and tokens
+ * @param handle the handle to clean up
+ * @param handle_size the size of the handle
+ * @return false always, indicating that the handle was not reduced
+ */
 static bool cleanup_handle(ExprStackItem *handle, int handle_size) {
     for (int i = 0; i <= (handle_size - 1); i++) {
         if (handle[i].type == EXPR_STACK_NONTERM && handle[i].ast_node != NULL) {
@@ -508,6 +555,7 @@ static bool cleanup_handle(ExprStackItem *handle, int handle_size) {
     }
     return false;
 }
+
 /**
  * @brief reduces the handle
  * @param stack the stack
@@ -531,10 +579,8 @@ static bool reduce_handle(ExprStack *stack) {
     ASTNode *new_node = NULL;
     // reduce argument (if a1) -> E
     if (handle_size == 1) {
-        if (handle[0].type == EXPR_STACK_TERM) {
-            if (handle[0].ast_node != NULL) {
-                new_node = handle[0].ast_node;
-            }
+        if (handle[0].type == EXPR_STACK_TERM && handle[0].ast_node != NULL) {
+            new_node = handle[0].ast_node;
         }
         // 2. reduce -E -> E || ()
     } else if (handle_size == 2) {
@@ -573,16 +619,11 @@ static bool reduce_handle(ExprStack *stack) {
                               .prec_symbol_group = PREC_I};
     if (!expr_stack_push(stack, new_item)) {
         free_ast(new_node);
-        return false;
+        expr_internal_error(stack);
     }
     return true;
 }
-/**
- * @brief parses the expression using LR(1) algorithm with precedence relations uses precedence
- * table where possible if not possible switches to recursive descent(for extensions)
- * @param current_token the current token
- * @return the root of the AST of the expression
- */
+
 ASTNode *parse_expression_ast(Token *current_token) {
     ExprStack stack;
     int paren_depth = 0;
@@ -591,7 +632,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
     ExprStackItem dollar_item = {
         .type = EXPR_STACK_TERM, .token = {0}, .ast_node = NULL, .prec_symbol_group = PREC_DOLLAR};
     if (!expr_stack_push(&stack, dollar_item)) {
-        expr_stack_free(&stack);
+        expr_internal_error(&stack);
         return NULL;
     }
     TokenType prev_token_type = TOKEN_EOF;
@@ -633,7 +674,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
         switch (action) {
             case '<': {
                 if (!expr_stack_insert_shift_after_top_term(&stack)) {
-                    expr_stack_free(&stack);
+                    expr_internal_error(&stack);
                     return NULL;
                 }
 
@@ -649,7 +690,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
                                           .ast_node = atom};
                     if (!expr_stack_push(&stack, item)) {
                         free_ast(atom);
-                        expr_stack_free(&stack);
+                        expr_internal_error(&stack);
                         return NULL;
                     }
                     prev_token_type = TOKEN_IDENTIFIER;
@@ -659,7 +700,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
                                           .token = *current_token,
                                           .ast_node = NULL};
                     if (!expr_stack_push(&stack, item)) {
-                        expr_stack_free(&stack);
+                        expr_internal_error(&stack);
                         return NULL;
                     }
                     if (current_token->type == TOKEN_LPAREN) {
@@ -676,7 +717,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
                                       .token = *current_token,
                                       .ast_node = NULL};
                 if (!expr_stack_push(&stack, item)) {
-                    expr_stack_free(&stack);
+                    expr_internal_error(&stack);
                     return NULL;
                 }
 
@@ -695,8 +736,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
                 ExprStackItem *top_item = expr_stack_top(&stack);
                 if (top_item != NULL && top_item->type == EXPR_STACK_NONTERM &&
                     top_item->ast_node != NULL) {
-                    if (current_token->type == TOKEN_DOT ||
-                        (current_token->type == TOKEN_LPAREN && paren_depth == 0)) {
+                    if (current_token->type == TOKEN_DOT) {
                         top_item->ast_node = parse_postfix_chain(top_item->ast_node, current_token);
                         if (top_item->ast_node == NULL) {
                             expr_stack_free(&stack);
@@ -723,7 +763,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
         stack.top->next->item.prec_symbol_group != PREC_DOLLAR || stack.top->next->next != NULL) {
         expr_stack_free(&stack);
         return NULL;
-    };
+    }
     ASTNode *root_ast = root_item->ast_node;
     root_item->ast_node = NULL;  // prevent double free
     expr_stack_free(&stack);

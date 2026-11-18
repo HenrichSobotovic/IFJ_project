@@ -1,7 +1,7 @@
 /**
  * @file ast.h
  * @brief Abstract Syntax Tree declarations
- * @author Henrich Sobotovic
+ * @author Henrich Sobotovic (xsoboth00)
  * @date 4.10.2026
  */
 
@@ -214,7 +214,6 @@ typedef struct {
  */
 struct ASTNode {
     ASTNodeType type;
-    // Static type of the node, set by semantic analysis (UNKNOWN until analyzed)
     DataType value_type;
     // Union to hold the specific data for each node type
     union {
@@ -434,8 +433,8 @@ ASTNode *create_interpolated_string_node(ASTNode *parts);
 ASTNode *create_parameter_node(char *name, DataType type);
 
 /**
- * @brief Recursively releases an AST and its owned strings.
- * @param node Root node to release. NULL is accepted.
+ * @brief Frees an AST node and its children.
+ * @param node The node to free.
  */
 void free_ast(ASTNode *node);
 

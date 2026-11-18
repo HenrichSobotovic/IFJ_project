@@ -2,27 +2,20 @@
 /**
  * @file token.c
  * @brief contains token management functions
- * @author ondrej pomietlo xpomieo00
+ * @author Ondrej Pomietlo (xpomieo00)
  * @date 1.10.2026
  */
 
 #include "token.h"
 
 #include <stdlib.h>
-/**
- * @brief initializes token structure with default values.
- * @param token pointer to the token structure to initialize.
- */
+
 void init_token(Token *token) {
     token->type = TOKEN_EOF;
     token->attribute.string_value = NULL;
     token->line = 0;
-    token->column = 0;
 }
-/**
- * @brief frees the memory allocated for token structure.
- * @param token pointer to the token structure to free.
- */
+
 void free_token(Token *token) {
     if (token == NULL) {
         return;
@@ -34,11 +27,7 @@ void free_token(Token *token) {
         }
     }
 }
-/**
- * @brief converts token type to its string representation.
- * @param type the token type to convert.
- * @return string representing the token type.
- */
+
 const char *token_type_to_string(TokenType type) {
     switch (type) {
         case TOKEN_KW_DO:
@@ -98,8 +87,8 @@ const char *token_type_to_string(TokenType type) {
             return "TOKEN_DOUBLE_LITERAL";
         case TOKEN_BOOL_LITERAL:
             return "TOKEN_BOOL_LITERAL";
-        case TOKEN_STR_INTERP_QOUTE:
-            return "TOKEN_STR_INTERP_QOUTE";
+        case TOKEN_STR_INTERP_QUOTE:
+            return "TOKEN_STR_INTERP_QUOTE";
         case TOKEN_STR_INTERP_VAR:
             return "TOKEN_STR_INTERP_VAR";
         case TOKEN_STR_INTERP_EXPR_START:
@@ -129,6 +118,8 @@ const char *token_type_to_string(TokenType type) {
             return "TOKEN_LTE";
         case TOKEN_GTE:
             return "TOKEN_GTE";
+        case TOKEN_LARROW:
+            return "TOKEN_LARROW";
 
         case TOKEN_LPAREN:
             return "TOKEN_LPAREN";

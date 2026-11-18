@@ -1,6 +1,6 @@
 /**
- * @author ondrej pomietlo xpomieo00
  * @file expr_table.c
+ * @author Ondrej Pomietlo (xpomieo00)
  * @brief implementation of the expression table module.
  * @date 04-10-2026
  */
@@ -9,6 +9,7 @@
 #include <stdbool.h>
 
 #include "token.h"
+
 const char prec_table[11][11] = {  //      i   un  mul  add  rel  eq   and  or   (    )    $
     /* i */ {'E', 'E', '>', '>', '>', '>', '>', '>', 'E', '>', '>'},
     /* un */ {'<', '<', '>', '>', '>', '>', '>', '>', '<', '>', '>'},
@@ -21,6 +22,7 @@ const char prec_table[11][11] = {  //      i   un  mul  add  rel  eq   and  or  
     /* ( */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '=', 'E'},
     /* ) */ {'E', 'E', '>', '>', '>', '>', '>', '>', 'E', '>', '>'},
     /* $ */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', 'E', 'O'}};
+
 PrecSymbolGroup get_prec_symbol_group(TokenType token_type, bool is_unary) {
     switch (token_type) {
         case TOKEN_NOT:
@@ -30,7 +32,7 @@ PrecSymbolGroup get_prec_symbol_group(TokenType token_type, bool is_unary) {
         case TOKEN_STRING_LITERAL:
         case TOKEN_BOOL_LITERAL:
         case TOKEN_IDENTIFIER:
-        case TOKEN_STR_INTERP_QOUTE:
+        case TOKEN_STR_INTERP_QUOTE:
         case TOKEN_KW_IF:
             return PREC_I;
         case TOKEN_PLUS:

@@ -148,24 +148,24 @@ typedef struct {
     bool can_complete;
 } SemanticFlow;
 
-static SemanticFlow semantic_current_body_flow(const ASTNode *node, SemanticContext *context,
+static SemanticFlow semantic_current_body_flow(ASTNode *node, SemanticContext *context,
                                                bool value_required);
-static SemanticFlow semantic_member_flow(const ASTNode *node, SemanticContext *context);
-static SemanticFlow semantic_expression_flow(const ASTNode *node, SemanticContext *context);
-static SemanticFlow semantic_statement_flow(const ASTNode *node, SemanticContext *context,
+static SemanticFlow semantic_member_flow(ASTNode *node, SemanticContext *context);
+static SemanticFlow semantic_expression_flow(ASTNode *node, SemanticContext *context);
+static SemanticFlow semantic_statement_flow(ASTNode *node, SemanticContext *context,
                                             bool value_required);
-static SemanticFlow semantic_block_flow(const ASTNode *node, SemanticContext *context,
+static SemanticFlow semantic_block_flow(ASTNode *node, SemanticContext *context,
                                         bool value_required);
-static SemanticFlow semantic_body_flow(const ASTNode *node, SemanticContext *context,
+static SemanticFlow semantic_body_flow(ASTNode *node, SemanticContext *context,
                                        bool value_required);
-static SemanticFlow semantic_if_flow(const ASTNode *node, SemanticContext *context,
-                                     bool value_required, bool require_else);
-static SemanticFlow semantic_while_flow(const ASTNode *node, SemanticContext *context);
-static SemanticFlow semantic_for_flow(const ASTNode *node, SemanticContext *context);
-static SemanticFlow semantic_interpolation_flow(const ASTNode *node, SemanticContext *context);
-static TypeCompatibility semantic_assignment_flow(const ASTNode *node, SemanticContext *context,
+static SemanticFlow semantic_if_flow(ASTNode *node, SemanticContext *context, bool value_required,
+                                     bool require_else);
+static SemanticFlow semantic_while_flow(ASTNode *node, SemanticContext *context);
+static SemanticFlow semantic_for_flow(ASTNode *node, SemanticContext *context);
+static SemanticFlow semantic_interpolation_flow(ASTNode *node, SemanticContext *context);
+static TypeCompatibility semantic_assignment_flow(ASTNode *node, SemanticContext *context,
                                                   bool *can_complete);
-static TypeCompatibility semantic_definition_flow(const ASTNode *node, SemanticContext *context,
+static TypeCompatibility semantic_definition_flow(ASTNode *node, SemanticContext *context,
                                                   bool *can_complete);
 
 /**
@@ -181,7 +181,7 @@ typedef struct SemanticCallEdge {
  */
 typedef struct {
     SymbolData *symbol;
-    const ASTNode *definition;
+    ASTNode *definition;
     SemanticCallEdge *calls;
 } SemanticCallNode;
 
@@ -193,7 +193,7 @@ struct SemanticCallGraph {
     size_t count;
 };
 
-static bool semantic_check_arguments(const ASTNode *arg_lists, const FunctionData *function,
+static bool semantic_check_arguments(ASTNode *arg_lists, const FunctionData *function,
                                      SemanticContext *context);
 
 static SymbolData *semantic_require_function(const ScopeStack *scopes, const char *name);
@@ -205,9 +205,9 @@ static DataType semantic_resolve_function(SymbolData *symbol, const char *name,
  * @param node Analyzed node.
  * @param type Resolved type.
  */
-static void semantic_annotate(const ASTNode *node, DataType type) {
+static void semantic_annotate(ASTNode *node, DataType type) {
     if (node != NULL) {
-        ((ASTNode *)node)->value_type = type;
+        node->value_type = type;
     }
 }
 
@@ -461,13 +461,13 @@ DataType semantic_unary_result_type(TokenType op, DataType operand) {
 /**
  * @brief Analyzes an expression and returns its data type.
  */
-DataType semantic_analyze_expression(const ASTNode *node, SemanticContext *context) {
+DataType semantic_analyze_expression(ASTNode *node, SemanticContext *context) {
     return semantic_expression_flow(node, context).type;
 }
 /**
  * @brief Checks an assignment and returns its type compatibility.
  */
-TypeCompatibility semantic_analyze_assignment(const ASTNode *node, SemanticContext *context) {
+TypeCompatibility semantic_analyze_assignment(ASTNode *node, SemanticContext *context) {
     bool can_complete;
     return semantic_assignment_flow(node, context, &can_complete);
 }
@@ -475,47 +475,45 @@ TypeCompatibility semantic_analyze_assignment(const ASTNode *node, SemanticConte
 /**
  * @brief Checks a variable definition and registers its symbol.
  */
-TypeCompatibility semantic_analyze_var_definition(const ASTNode *node, SemanticContext *context) {
+TypeCompatibility semantic_analyze_var_definition(ASTNode *node, SemanticContext *context) {
     bool can_complete;
     return semantic_definition_flow(node, context, &can_complete);
 }
 /**
  * @brief Analyzes a block and returns its last statement type.
  */
-DataType semantic_analyze_block(const ASTNode *node, SemanticContext *context,
-                                bool value_required) {
+DataType semantic_analyze_block(ASTNode *node, SemanticContext *context, bool value_required) {
     return semantic_block_flow(node, context, value_required).type;
 }
 /**
  * @brief Analyzes a statement and returns its result type.
  */
-DataType semantic_analyze_statement(const ASTNode *node, SemanticContext *context,
-                                    bool value_required) {
+DataType semantic_analyze_statement(ASTNode *node, SemanticContext *context, bool value_required) {
     return semantic_statement_flow(node, context, value_required).type;
 }
 /**
  * @brief Analyzes a body in its own scope and returns its type.
  */
-DataType semantic_analyze_body(const ASTNode *node, SemanticContext *context, bool value_required) {
+DataType semantic_analyze_body(ASTNode *node, SemanticContext *context, bool value_required) {
     return semantic_body_flow(node, context, value_required).type;
 }
 /**
  * @brief Checks a while condition and analyzes its body.
  */
-void semantic_analyze_while(const ASTNode *node, SemanticContext *context) {
+void semantic_analyze_while(ASTNode *node, SemanticContext *context) {
     (void)semantic_while_flow(node, context);
 }
 /**
  * @brief Checks an if and determines its type when a value is required.
  */
-DataType semantic_analyze_if(const ASTNode *node, SemanticContext *context, bool value_required) {
+DataType semantic_analyze_if(ASTNode *node, SemanticContext *context, bool value_required) {
     return semantic_if_flow(node, context, value_required, value_required).type;
 }
 /**
  * @brief Checks the types of range bounds and an optional step.
  * @return true if all supplied bounds and the step can complete normally.
  */
-static bool semantic_check_for_range(const ASTNode *node, SemanticContext *context) {
+static bool semantic_check_for_range(ASTNode *node, SemanticContext *context) {
     SemanticFlow from = semantic_expression_flow(node->data.for_loop.from, context);
     SemanticFlow end = semantic_expression_flow(node->data.for_loop.to_or_until, context);
 
@@ -525,7 +523,7 @@ static bool semantic_check_for_range(const ASTNode *node, SemanticContext *conte
     }
 
     bool can_complete = from.can_complete && end.can_complete;
-    const ASTNode *step = node->data.for_loop.step;
+    ASTNode *step = node->data.for_loop.step;
 
     if (step != NULL) {
         SemanticFlow step_flow = semantic_expression_flow(step, context);
@@ -550,7 +548,7 @@ static bool semantic_check_for_range(const ASTNode *node, SemanticContext *conte
 /**
  * @brief Checks a for range, iterator, guards and body.
  */
-void semantic_analyze_for(const ASTNode *node, SemanticContext *context) {
+void semantic_analyze_for(ASTNode *node, SemanticContext *context) {
     (void)semantic_for_flow(node, context);
 }
 /**
@@ -806,7 +804,7 @@ void semantic_register_functions(const ASTNode *node, ScopeStack *scopes) {
  * @param function Registered signature, preserving parameter-list boundaries.
  * @return true if all arguments can complete normally; invalid calls report an error.
  */
-static bool semantic_check_arguments(const ASTNode *arg_lists, const FunctionData *function,
+static bool semantic_check_arguments(ASTNode *arg_lists, const FunctionData *function,
                                      SemanticContext *context) {
     if (context == NULL || context->scopes == NULL) {
         print_error(ERR_INTERNAL);
@@ -829,7 +827,7 @@ static bool semantic_check_arguments(const ASTNode *arg_lists, const FunctionDat
     bool can_complete = true;
     size_t list_index = 0;
     size_t parameter_index = 0;
-    const ASTNode *list = arg_lists;
+    ASTNode *list = arg_lists;
 
     while (list != NULL) {
         if (list->type != AST_ARG_LIST) {
@@ -843,7 +841,7 @@ static bool semantic_check_arguments(const ASTNode *arg_lists, const FunctionDat
         }
 
         size_t argument_count = 0;
-        const ASTNode *argument = list->data.arg_list.arguments;
+        ASTNode *argument = list->data.arg_list.arguments;
 
         while (argument != NULL) {
             if (argument_count >= function->list_sizes[list_index]) {
@@ -919,16 +917,15 @@ static SymbolData *semantic_require_function(const ScopeStack *scopes, const cha
  * @param function Registered signature, including the extension receiver type.
  * @return Borrowed pointer to the matching definition, or NULL if not found.
  */
-static const ASTNode *semantic_find_function_definition(const SemanticContext *context,
-                                                        const char *name,
-                                                        const FunctionData *function) {
+static ASTNode *semantic_find_function_definition(const SemanticContext *context, const char *name,
+                                                  const FunctionData *function) {
     if (context == NULL || context->program == NULL || context->program->type != AST_PROGRAM ||
         name == NULL || function == NULL) {
         print_error(ERR_INTERNAL);
         return NULL;
     }
 
-    const ASTNode *declaration = context->program->data.program.declarations;
+    ASTNode *declaration = context->program->data.program.declarations;
 
     while (declaration != NULL) {
         if (declaration->type != AST_FUNCTION_DEF) {
@@ -1002,7 +999,7 @@ static void semantic_bind_parameter(const ASTNode *parameter, ScopeStack *scopes
  * @brief Analyzes a function body with its own parameters and local scopes.
  * @return Body result type and whether execution can reach the end of the body.
  */
-static SemanticFlow semantic_analyze_function_body(const ASTNode *node, SemanticContext *context) {
+static SemanticFlow semantic_analyze_function_body(ASTNode *node, SemanticContext *context) {
     if (node == NULL || node->type != AST_FUNCTION_DEF || context == NULL ||
         context->scopes == NULL || context->scopes->top == NULL) {
         print_error(ERR_INTERNAL);
@@ -1310,7 +1307,7 @@ static DataType semantic_resolve_function(SymbolData *symbol, const char *name,
             return UNKNOWN;
     }
 
-    const ASTNode *definition = semantic_find_function_definition(context, name, function);
+    ASTNode *definition = semantic_find_function_definition(context, name, function);
 
     if (definition == NULL) {
         print_error(ERR_INTERNAL);
@@ -1353,7 +1350,7 @@ void semantic_analyze_functions(SemanticContext *context) {
     }
 
     SemanticCallGraph graph = {0};
-    const ASTNode *declaration = context->program->data.program.declarations;
+    ASTNode *declaration = context->program->data.program.declarations;
 
     while (declaration != NULL) {
         if (declaration->type == AST_FUNCTION_DEF) {
@@ -1448,9 +1445,9 @@ void semantic_analyze_functions(SemanticContext *context) {
  * @brief Checks interpolation parts and returns the resulting string type.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_interpolation_flow(const ASTNode *node, SemanticContext *context) {
+static SemanticFlow semantic_interpolation_flow(ASTNode *node, SemanticContext *context) {
     bool can_complete = true;
-    const ASTNode *part = node->data.interpolated_string.parts;
+    ASTNode *part = node->data.interpolated_string.parts;
 
     while (part != NULL) {
         SemanticFlow result = semantic_expression_flow(part, context);
@@ -1469,7 +1466,7 @@ static SemanticFlow semantic_interpolation_flow(const ASTNode *node, SemanticCon
  * @brief Checks an explicit return against the enclosing function type.
  * @param context Analysis state identifying the enclosing active function.
  */
-void semantic_analyze_return(const ASTNode *node, SemanticContext *context) {
+void semantic_analyze_return(ASTNode *node, SemanticContext *context) {
     if (node == NULL || node->type != AST_RETURN || context == NULL || context->scopes == NULL ||
         context->scopes->top == NULL) {
         print_error(ERR_INTERNAL);
@@ -1500,7 +1497,7 @@ void semantic_analyze_return(const ASTNode *node, SemanticContext *context) {
         return;
     }
 
-    const ASTNode *expression = node->data.return_stmt.expression;
+    ASTNode *expression = node->data.return_stmt.expression;
 
     if (expression == NULL) {
         if (function->return_type != UNIT) {
@@ -1529,7 +1526,7 @@ static bool semantic_flow_context_valid(const ASTNode *node, const SemanticConte
  * @brief Analyzes an expression without storing its type.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_expression_flow_impl(const ASTNode *node, SemanticContext *context) {
+static SemanticFlow semantic_expression_flow_impl(ASTNode *node, SemanticContext *context) {
     if (!semantic_flow_context_valid(node, context)) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
@@ -1616,7 +1613,7 @@ static SemanticFlow semantic_expression_flow_impl(const ASTNode *node, SemanticC
  * @brief Analyzes an expression and stores its resulting type into the node.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_expression_flow(const ASTNode *node, SemanticContext *context) {
+static SemanticFlow semantic_expression_flow(ASTNode *node, SemanticContext *context) {
     SemanticFlow flow = semantic_expression_flow_impl(node, context);
     semantic_annotate(node, flow.type);
     return flow;
@@ -1627,7 +1624,7 @@ static SemanticFlow semantic_expression_flow(const ASTNode *node, SemanticContex
  * @param[out] can_complete Whether the right-hand expression can complete normally.
  * @return Assignment compatibility; a terminating value needs no conversion.
  */
-static TypeCompatibility semantic_assignment_flow(const ASTNode *node, SemanticContext *context,
+static TypeCompatibility semantic_assignment_flow(ASTNode *node, SemanticContext *context,
                                                   bool *can_complete) {
     *can_complete = false;
     if (!semantic_flow_context_valid(node, context) || node->type != AST_VAR_ASSIGN) {
@@ -1652,7 +1649,7 @@ static TypeCompatibility semantic_assignment_flow(const ASTNode *node, SemanticC
  * @param[out] can_complete Whether the right-hand expression can complete normally.
  * @return Compatibility of the initializer with the registered variable type.
  */
-static TypeCompatibility semantic_definition_flow(const ASTNode *node, SemanticContext *context,
+static TypeCompatibility semantic_definition_flow(ASTNode *node, SemanticContext *context,
                                                   bool *can_complete) {
     *can_complete = false;
     if (!semantic_flow_context_valid(node, context) || node->type != AST_VAR_DEF) {
@@ -1707,7 +1704,7 @@ static TypeCompatibility semantic_definition_flow(const ASTNode *node, SemanticC
  * @param value_required Whether the caller needs the result value.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_current_body_flow(const ASTNode *node, SemanticContext *context,
+static SemanticFlow semantic_current_body_flow(ASTNode *node, SemanticContext *context,
                                                bool value_required) {
     if (!semantic_flow_context_valid(node, context)) {
         print_error(ERR_INTERNAL);
@@ -1717,7 +1714,7 @@ static SemanticFlow semantic_current_body_flow(const ASTNode *node, SemanticCont
         return semantic_statement_flow(node, context, value_required);
     }
     SemanticFlow result = {UNIT, true};
-    const ASTNode *statement = node->data.block.statements;
+    ASTNode *statement = node->data.block.statements;
 
     while (statement != NULL) {
         bool needs_value = value_required && result.can_complete && statement->next == NULL;
@@ -1738,7 +1735,7 @@ static SemanticFlow semantic_current_body_flow(const ASTNode *node, SemanticCont
  * @param value_required Whether the caller needs the result value.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_block_flow(const ASTNode *node, SemanticContext *context,
+static SemanticFlow semantic_block_flow(ASTNode *node, SemanticContext *context,
                                         bool value_required) {
     if (!semantic_flow_context_valid(node, context) || node->type != AST_BLOCK) {
         print_error(ERR_INTERNAL);
@@ -1761,7 +1758,7 @@ static SemanticFlow semantic_block_flow(const ASTNode *node, SemanticContext *co
  * @param value_required Whether the caller needs the result value.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_statement_flow(const ASTNode *node, SemanticContext *context,
+static SemanticFlow semantic_statement_flow(ASTNode *node, SemanticContext *context,
                                             bool value_required) {
     if (!semantic_flow_context_valid(node, context)) {
         print_error(ERR_INTERNAL);
@@ -1818,7 +1815,7 @@ static SemanticFlow semantic_statement_flow(const ASTNode *node, SemanticContext
  * @param value_required Whether the caller needs the result value.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_body_flow(const ASTNode *node, SemanticContext *context,
+static SemanticFlow semantic_body_flow(ASTNode *node, SemanticContext *context,
                                        bool value_required) {
     if (!semantic_flow_context_valid(node, context)) {
         print_error(ERR_INTERNAL);
@@ -1850,8 +1847,8 @@ static SemanticFlow semantic_body_flow(const ASTNode *node, SemanticContext *con
  * @param require_else Whether an else branch is mandatory for this use of if.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_if_flow(const ASTNode *node, SemanticContext *context,
-                                     bool value_required, bool require_else) {
+static SemanticFlow semantic_if_flow(ASTNode *node, SemanticContext *context, bool value_required,
+                                     bool require_else) {
     if (!semantic_flow_context_valid(node, context) || node->type != AST_IF_STATEMENT) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
@@ -1898,7 +1895,7 @@ static SemanticFlow semantic_if_flow(const ASTNode *node, SemanticContext *conte
  * @brief Checks a while body without assuming the loop executes.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_while_flow(const ASTNode *node, SemanticContext *context) {
+static SemanticFlow semantic_while_flow(ASTNode *node, SemanticContext *context) {
     if (!semantic_flow_context_valid(node, context) || node->type != AST_WHILE_LOOP) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
@@ -1918,7 +1915,7 @@ static SemanticFlow semantic_while_flow(const ASTNode *node, SemanticContext *co
  * @brief Checks a for loop without treating a body return as guaranteed.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_for_flow(const ASTNode *node, SemanticContext *context) {
+static SemanticFlow semantic_for_flow(ASTNode *node, SemanticContext *context) {
     if (!semantic_flow_context_valid(node, context) || node->type != AST_FOR_LOOP) {
         print_error(ERR_INTERNAL);
         return (SemanticFlow){UNKNOWN, false};
@@ -1936,7 +1933,7 @@ static SemanticFlow semantic_for_flow(const ASTNode *node, SemanticContext *cont
         return (SemanticFlow){UNKNOWN, false};
     }
 
-    const ASTNode *guard = node->data.for_loop.guards;
+    ASTNode *guard = node->data.for_loop.guards;
     while (guard != NULL) {
         SemanticFlow result = semantic_expression_flow(guard, context);
         if (result.can_complete && result.type != BOOLEAN) {
@@ -1959,7 +1956,7 @@ static SemanticFlow semantic_for_flow(const ASTNode *node, SemanticContext *cont
  * @brief Checks a member receiver, arguments and resulting type.
  * @return Result type and whether evaluation can complete normally.
  */
-static SemanticFlow semantic_member_flow(const ASTNode *node, SemanticContext *context) {
+static SemanticFlow semantic_member_flow(ASTNode *node, SemanticContext *context) {
     if (!semantic_flow_context_valid(node, context) || node->type != AST_MEMBER_ACCESS ||
         node->data.member_access.member_name == NULL) {
         print_error(ERR_INTERNAL);
@@ -1970,13 +1967,13 @@ static SemanticFlow semantic_member_flow(const ASTNode *node, SemanticContext *c
 
     if (!receiver.can_complete) {
         /* No receiver value exists, but argument expressions still need checking. */
-        const ASTNode *list = node->data.member_access.arg_lists;
+        ASTNode *list = node->data.member_access.arg_lists;
         while (list != NULL) {
             if (list->type != AST_ARG_LIST) {
                 print_error(ERR_INTERNAL);
                 return (SemanticFlow){UNKNOWN, false};
             }
-            const ASTNode *argument = list->data.arg_list.arguments;
+            ASTNode *argument = list->data.arg_list.arguments;
             while (argument != NULL) {
                 (void)semantic_expression_flow(argument, context);
                 argument = argument->next;
@@ -2016,9 +2013,9 @@ static SemanticFlow semantic_member_flow(const ASTNode *node, SemanticContext *c
  * @brief Finds the single entry function and rejects entry parameters.
  * @return Borrowed pointer to the validated entry function in the AST.
  */
-static const ASTNode *semantic_require_main(const ASTNode *program, const ScopeStack *scopes) {
-    const ASTNode *entry = NULL;
-    const ASTNode *declaration = program->data.program.declarations;
+static ASTNode *semantic_require_main(ASTNode *program, const ScopeStack *scopes) {
+    ASTNode *entry = NULL;
+    ASTNode *declaration = program->data.program.declarations;
 
     while (declaration != NULL) {
         if (declaration->type != AST_FUNCTION_DEF) {
@@ -2068,7 +2065,7 @@ static const ASTNode *semantic_require_main(const ASTNode *program, const ScopeS
  * @param scopes Empty, zero-initialized stack; caller destroys it after successful use.
  * @return Borrowed pointer to the entry function in the AST.
  */
-const ASTNode *semantic_analyze_program(const ASTNode *program, ScopeStack *scopes) {
+ASTNode *semantic_analyze_program(ASTNode *program, ScopeStack *scopes) {
     if (program == NULL || program->type != AST_PROGRAM || scopes == NULL || scopes->top != NULL) {
         print_error(ERR_INTERNAL);
         return NULL;
@@ -2087,7 +2084,7 @@ const ASTNode *semantic_analyze_program(const ASTNode *program, ScopeStack *scop
     }
 
     semantic_register_functions(program, scopes);
-    const ASTNode *entry = semantic_require_main(program, scopes);
+    ASTNode *entry = semantic_require_main(program, scopes);
 
     SemanticContext context = {.scopes = scopes, .program = program};
 
