@@ -1,6 +1,6 @@
 /**
- * @author ondrej pomietlo xpomieo00
  * @file expr_table.h
+ * @author Ondrej Pomietlo (xpomieo00)
  * @brief header file for the expression table module.
  * @date 04-10-2026
  */
@@ -32,15 +32,13 @@ typedef enum {
 extern const char prec_table[11][11];
 /**
  * @brief get the precedence symbol group for a given token type.
- *
- * @param type the token_type.
+ * @param token_type the type of the token.
  * @param is_unary a boolean indicating if the operator is unary.
  * @return the corresponding precedence symbol group.
  */
 PrecSymbolGroup get_prec_symbol_group(TokenType token_type, bool is_unary);
 /**
  * @brief get the precedence table symbol for a given stack top term and input token.
- *
  * @param stack_top_term the precedence symbol group of the stack top term.
  * @param input_token the precedence symbol group of the input token.
  * @return the corresponding precedence table symbol.
