@@ -1,7 +1,7 @@
 /**
  * @file ast.c
  * @brief Abstract Syntax Tree construction and destruction
- * @author Henrich Sobotovic
+ * @author Henrich Sobotovic (xsoboth00)
  * @date 4.10.2026
  */
 
@@ -373,10 +373,6 @@ ASTNode *create_parameter_node(char *name, DataType type) {
     return node;
 }
 
-/**
- * @brief Frees an AST node and its children.
- * @param node The node to free.
- */
 void free_ast(ASTNode *node) {
     while (node != NULL) {
         // Store the next pointer before freeing the current node
