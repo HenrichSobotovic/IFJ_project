@@ -46,6 +46,11 @@ static ASTNode *parse_more_ifs_multiline_ast(void);
 static void parser_syntax_error(void);
 static void match(TokenType expected_token_type);
 
+/**
+ * @brief Tracks an AST node for later cleanup.
+ * @param node The node to track.
+ * @return The tracked node, or NULL if tracking fails.
+ */
 static ASTNode *track_ast_node(ASTNode *node) {
     ParserASTNode *entry;
 
@@ -63,6 +68,10 @@ static ASTNode *track_ast_node(ASTNode *node) {
     return node;
 }
 
+/**
+ * @brief Removes an AST node from the list of tracked nodes.
+ * @param node The node to remove.
+ */
 static void untrack_ast_node(ASTNode *node) {
     ParserASTNode **entry = &parser_ast_nodes;
 
@@ -77,6 +86,12 @@ static void untrack_ast_node(ASTNode *node) {
     }
 }
 
+/**
+ * @brief Checks if the target node is contained within the AST rooted at root.
+ * @param root The root of the AST to search.
+ * @param target The node to search for.
+ * @return true if the target node is found, false otherwise.
+ */
 static bool ast_contains_node(const ASTNode *root, const ASTNode *target) {
     if (root == NULL) {
         return false;
@@ -138,6 +153,9 @@ static bool ast_contains_node(const ASTNode *root, const ASTNode *target) {
     }
 }
 
+/**
+ * @brief Clears the list of tracked AST nodes.
+ */
 static void clear_ast_tracking(void) {
     while (parser_ast_nodes != NULL) {
         ParserASTNode *entry = parser_ast_nodes;
@@ -146,6 +164,9 @@ static void clear_ast_tracking(void) {
     }
 }
 
+/**
+ * @brief Frees all AST nodes that are tracked by the parser.
+ */
 static void free_tracked_ast(void) {
     ParserASTNode *entry;
     ParserASTNode *other;
@@ -199,6 +220,10 @@ static char *duplicate_parser_string(const char *value) {
     return copy;
 }
 
+/**
+ * @brief Releases a string allocated by the parser.
+ * @param value The string to release.
+ */
 static void release_parser_string(char *value) {
     ParserStringNode **entry = &parser_strings;
 
@@ -214,6 +239,10 @@ static void release_parser_string(char *value) {
     }
 }
 
+/**
+ * @brief Consumes an identifier token and returns its value.
+ * @return The value of the identifier token.
+ */
 static char *consume_identifier(void) {
     char *name;
 

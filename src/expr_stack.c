@@ -1,6 +1,6 @@
 /**
- * @author ondrej pomietlo xpomieo00
  * @file expr_stack.c
+ * @author Ondrej Pomietlo (xpomieo00)
  * @brief implementation of the expression stack module.
  * @date 04-10-2026
  */
@@ -23,7 +23,6 @@ bool expr_stack_push(ExprStack *stack, ExprStackItem item) {
 
     ExprStackNode *new_node = malloc(sizeof(ExprStackNode));
     if (new_node == NULL) {
-        print_error(ERR_INTERNAL);
         return false;
     }
 
@@ -100,7 +99,6 @@ bool expr_stack_insert_shift_after_top_term(ExprStack *stack) {
     }
     ExprStackNode *shift_node = malloc(sizeof(ExprStackNode));
     if (shift_node == NULL) {
-        print_error(ERR_INTERNAL);
         return false;
     }
     ExprStackItem shift_item = {
