@@ -39,6 +39,8 @@ static void semantic_cleanup_all(void) {
 
 /**
  * @brief Registers a resource or releases it if tracking fails.
+ * @param resource Owned resource to track; NULL is ignored.
+ * @param release Callback that releases the resource during error cleanup.
  */
 static void semantic_track(void *resource, void (*release)(void *)) {
     if (resource == NULL)
@@ -63,6 +65,7 @@ static void semantic_track(void *resource, void (*release)(void *)) {
 
 /**
  * @brief Removes a resource from cleanup without releasing it.
+ * @param resource Resource whose ownership is released from cleanup tracking.
  */
 static void semantic_untrack(void *resource) {
     SemanticCleanup **link = &semantic_cleanup;
@@ -77,33 +80,48 @@ static void semantic_untrack(void *resource) {
     }
 }
 
-/** @brief Allocates tracked temporary memory. */
+/**
+ * @brief Allocates tracked temporary memory.
+ * @return Tracked memory, or NULL if allocation fails.
+ */
 static void *semantic_malloc(size_t size) {
     void *memory = malloc(size);
     semantic_track(memory, free);
     return memory;
 }
 
-/** @brief Allocates tracked zero-initialized temporary memory. */
+/**
+ * @brief Allocates tracked zero-initialized temporary memory.
+ * @return Tracked zero-initialized memory, or NULL if allocation fails.
+ */
 static void *semantic_calloc(size_t count, size_t size) {
     void *memory = calloc(count, size);
     semantic_track(memory, free);
     return memory;
 }
 
-/** @brief Releases temporary memory and its cleanup record. */
+/**
+ * @brief Releases temporary memory and its cleanup record.
+ * @param memory Tracked allocation to release; NULL is allowed.
+ */
 static void semantic_free(void *memory) {
     semantic_untrack(memory);
     free(memory);
 }
 
-/** @brief Releases one owned scope, keeping its borrowed parent alive. */
+/**
+ * @brief Releases one owned scope, keeping its borrowed parent alive.
+ * @param node Owned ScopeNode; its borrowed parent is not released.
+ */
 static void semantic_release_scope(void *node) {
     ScopeStack view = {.top = node};
     (void)scope_pop(&view);
 }
 
-/** @brief Creates a local scope and registers it for error cleanup. */
+/**
+ * @brief Creates a local scope and registers it for error cleanup.
+ * @return true if the scope was created; false if scope allocation fails.
+ */
 static bool semantic_scope_push(ScopeStack *scopes) {
     if (!scope_push(scopes))
         return false;
@@ -111,7 +129,10 @@ static bool semantic_scope_push(ScopeStack *scopes) {
     return true;
 }
 
-/** @brief Removes a local scope and its cleanup record. */
+/**
+ * @brief Removes a local scope and its cleanup record.
+ * @return true if a scope was removed, otherwise false.
+ */
 static bool semantic_scope_pop(ScopeStack *scopes) {
     if (scopes == NULL || scopes->top == NULL)
         return false;
@@ -193,6 +214,7 @@ static void semantic_annotate(ASTNode *node, DataType type) {
 /**
  * @brief distinguishes actual language value types from internal
  * markers such as UNKNOWN and ANY.
+ * @return true for a language value type, excluding UNKNOWN and ANY.
  */
 static bool semantic_is_concrete_type(DataType type) {
     switch (type) {
@@ -208,10 +230,20 @@ static bool semantic_is_concrete_type(DataType type) {
     }
 }
 
+/**
+ * @brief Checks whether a type is numeric.
+ * @return true for INT or DOUBLE, otherwise false.
+ */
 bool semantic_is_numeric(DataType type) {
     return type == INT || type == DOUBLE;
 }
 
+/**
+ * @brief Checks compatibility of resolved concrete types.
+ * @param expected Required destination type.
+ * @param actual Type of the supplied value.
+ * @return Compatibility result, including any required INT-to-DOUBLE conversion.
+ */
 TypeCompatibility semantic_compatibility(DataType expected, DataType actual) {
     if (!semantic_is_concrete_type(expected) || !semantic_is_concrete_type(actual)) {
         return TYPE_INCOMPATIBLE;
@@ -228,6 +260,11 @@ TypeCompatibility semantic_compatibility(DataType expected, DataType actual) {
     return TYPE_INCOMPATIBLE;
 }
 
+/**
+ * @brief Finds a common type for two resolved concrete types.
+ * @param[out] result Common type or UNKNOWN if incompatible; NULL causes a false return.
+ * @return true if a common type exists, otherwise false.
+ */
 bool semantic_common_type(DataType left, DataType right, DataType *result) {
     if (result == NULL) {
         return false;
@@ -252,6 +289,10 @@ bool semantic_common_type(DataType left, DataType right, DataType *result) {
     return false;
 }
 
+/**
+ * @brief Finds a visible symbol, searching from the current scope outwards.
+ * @return Borrowed pointer to the visible symbol; reports an error if not found.
+ */
 SymbolData *semantic_require_symbol(const ScopeStack *scopes, const char *name) {
     if (scopes == NULL || scopes->top == NULL || name == NULL) {
         print_error(ERR_INTERNAL);
@@ -268,6 +309,9 @@ SymbolData *semantic_require_symbol(const ScopeStack *scopes, const char *name) 
     return symbol;
 }
 
+/**
+ * @brief Checks whether a name is available in the current scope.
+ */
 void semantic_check_new_local_name(const ScopeStack *scopes, const char *name) {
     if (scopes == NULL || scopes->top == NULL || name == NULL) {
         print_error(ERR_INTERNAL);
@@ -281,6 +325,7 @@ void semantic_check_new_local_name(const ScopeStack *scopes, const char *name) {
 
 /**
  * @brief Finds an assignment target and checks its mutability.
+ * @return Borrowed pointer to the mutable variable symbol.
  */
 SymbolData *semantic_require_assignment_target(const ScopeStack *scopes, const char *name) {
     SymbolData *symbol = semantic_require_symbol(scopes, name);
@@ -299,6 +344,9 @@ SymbolData *semantic_require_assignment_target(const ScopeStack *scopes, const c
 }
 /**
  * @brief Validates resolved assignment types.
+ * @param expected Type of the assignment target.
+ * @param actual Type of the assigned value.
+ * @return Compatibility result, including any required conversion.
  */
 TypeCompatibility semantic_check_assignment_type(DataType expected, DataType actual) {
     TypeCompatibility compatibility = semantic_compatibility(expected, actual);
@@ -311,6 +359,7 @@ TypeCompatibility semantic_check_assignment_type(DataType expected, DataType act
 }
 /**
  * @brief Checks binary operand types and determines the result type.
+ * @return Result type of the binary operation.
  */
 DataType semantic_binary_result_type(TokenType op, DataType left, DataType right) {
     switch (op) {
@@ -382,6 +431,7 @@ DataType semantic_binary_result_type(TokenType op, DataType left, DataType right
 }
 /**
  * @brief Checks a unary operand and determines the result type.
+ * @return Result type of the unary operation.
  */
 DataType semantic_unary_result_type(TokenType op, DataType operand) {
     switch (op) {
@@ -461,6 +511,7 @@ DataType semantic_analyze_if(ASTNode *node, SemanticContext *context, bool value
 }
 /**
  * @brief Checks the types of range bounds and an optional step.
+ * @return true if all supplied bounds and the step can complete normally.
  */
 static bool semantic_check_for_range(ASTNode *node, SemanticContext *context) {
     SemanticFlow from = semantic_expression_flow(node->data.for_loop.from, context);
@@ -502,6 +553,9 @@ void semantic_analyze_for(ASTNode *node, SemanticContext *context) {
 }
 /**
  * @brief Counts parameter lists and their parameters.
+ * @param lists Linked parameter lists, or NULL for a parameterless function.
+ * @param[out] list_count Number of lists, including empty lists.
+ * @param[out] parameter_count Total number of parameters across all lists.
  */
 static void semantic_count_parameters(const ASTNode *lists, size_t *list_count,
                                       size_t *parameter_count) {
@@ -535,6 +589,9 @@ static void semantic_count_parameters(const ASTNode *lists, size_t *list_count,
 }
 /**
  * @brief Collects parameter names, types and list sizes into prepared arrays.
+ * @param[out] parameter_names Prepared array for borrowed names from the AST.
+ * @param[out] parameter_types Prepared array for flattened parameter types.
+ * @param[out] list_sizes Prepared array with one parameter count per list.
  */
 static void semantic_collect_parameters(const ASTNode *lists, const char **parameter_names,
                                         DataType *parameter_types, size_t *list_sizes) {
@@ -743,6 +800,9 @@ void semantic_register_functions(const ASTNode *node, ScopeStack *scopes) {
 }
 /**
  * @brief Checks argument lists against a registered function signature.
+ * @param arg_lists Argument lists, or NULL for a call without parentheses.
+ * @param function Registered signature, preserving parameter-list boundaries.
+ * @return true if all arguments can complete normally; invalid calls report an error.
  */
 static bool semantic_check_arguments(ASTNode *arg_lists, const FunctionData *function,
                                      SemanticContext *context) {
@@ -840,6 +900,7 @@ static bool semantic_check_arguments(ASTNode *arg_lists, const FunctionData *fun
 }
 /**
  * @brief Finds a visible function and rejects non-callable symbols.
+ * @return Borrowed pointer to the visible function symbol.
  */
 static SymbolData *semantic_require_function(const ScopeStack *scopes, const char *name) {
     SymbolData *symbol = semantic_require_symbol(scopes, name);
@@ -853,6 +914,8 @@ static SymbolData *semantic_require_function(const ScopeStack *scopes, const cha
 }
 /**
  * @brief Finds the AST definition matching a registered function.
+ * @param function Registered signature, including the extension receiver type.
+ * @return Borrowed pointer to the matching definition, or NULL if not found.
  */
 static ASTNode *semantic_find_function_definition(const SemanticContext *context, const char *name,
                                                   const FunctionData *function) {
@@ -934,6 +997,7 @@ static void semantic_bind_parameter(const ASTNode *parameter, ScopeStack *scopes
 }
 /**
  * @brief Analyzes a function body with its own parameters and local scopes.
+ * @return Body result type and whether execution can reach the end of the body.
  */
 static SemanticFlow semantic_analyze_function_body(ASTNode *node, SemanticContext *context) {
     if (node == NULL || node->type != AST_FUNCTION_DEF || context == NULL ||
@@ -1002,6 +1066,7 @@ static SemanticFlow semantic_analyze_function_body(ASTNode *node, SemanticContex
 }
 /**
  * @brief Checks that every function in a recursion cycle has a declared type.
+ * @param target Active function closing the recursion cycle.
  */
 static void semantic_check_recursion_cycle(const SemanticContext *context,
                                            const SymbolData *target) {
@@ -1037,6 +1102,9 @@ static void semantic_check_recursion_cycle(const SemanticContext *context,
 
 /**
  * @brief Checks the body result and stores the function return type.
+ * @param symbol Function symbol whose return type and resolution state are updated.
+ * @param body Result type and normal completion of the analyzed body.
+ * @return Resolved return type stored in the function symbol.
  */
 static DataType semantic_finish_function_type(SymbolData *symbol, SemanticFlow body) {
     if (symbol == NULL || symbol->symbol_type != FUNCTION) {
@@ -1079,6 +1147,7 @@ static DataType semantic_finish_function_type(SymbolData *symbol, SemanticFlow b
 
 /**
  * @brief Records a call from the current function, including resolved targets.
+ * @param target Called function; builtins outside the user call graph are ignored.
  */
 static void semantic_record_call(SemanticContext *context, SymbolData *target) {
     SemanticCallGraph *graph = context->call_graph;
@@ -1128,6 +1197,7 @@ static void semantic_record_call(SemanticContext *context, SymbolData *target) {
 
 /**
  * @brief Checks that functions without declared types cannot reach themselves.
+ * @return false if a recursion cycle contains a function without a declared return type.
  */
 static bool semantic_call_graph_is_valid(const SemanticCallGraph *graph) {
     if (graph->count == 0) {
@@ -1199,6 +1269,7 @@ static void semantic_free_call_graph(SemanticCallGraph *graph) {
 
 /**
  * @brief Analyzes a function when needed and returns its resolved type.
+ * @return Resolved return type of the called function.
  */
 static DataType semantic_resolve_function(SymbolData *symbol, const char *name,
                                           SemanticContext *context) {
@@ -1262,6 +1333,7 @@ static DataType semantic_resolve_function(SymbolData *symbol, const char *name,
 
 /**
  * @brief Analyzes every function body and validates the complete call graph.
+ * @param context Program and registered symbols; no function analysis may be active.
  */
 void semantic_analyze_functions(SemanticContext *context) {
     if (context == NULL || context->program == NULL || context->program->type != AST_PROGRAM ||
@@ -1371,6 +1443,7 @@ void semantic_analyze_functions(SemanticContext *context) {
 
 /**
  * @brief Checks interpolation parts and returns the resulting string type.
+ * @return Result type and whether evaluation can complete normally.
  */
 static SemanticFlow semantic_interpolation_flow(ASTNode *node, SemanticContext *context) {
     bool can_complete = true;
@@ -1391,6 +1464,7 @@ static SemanticFlow semantic_interpolation_flow(ASTNode *node, SemanticContext *
 
 /**
  * @brief Checks an explicit return against the enclosing function type.
+ * @param context Analysis state identifying the enclosing active function.
  */
 void semantic_analyze_return(ASTNode *node, SemanticContext *context) {
     if (node == NULL || node->type != AST_RETURN || context == NULL || context->scopes == NULL ||
@@ -1441,6 +1515,7 @@ void semantic_analyze_return(ASTNode *node, SemanticContext *context) {
 
 /**
  * @brief Checks the shared prerequisites for node analysis.
+ * @return true if the node, context and active scope exist.
  */
 static bool semantic_flow_context_valid(const ASTNode *node, const SemanticContext *context) {
     return node != NULL && context != NULL && context->scopes != NULL &&
@@ -1449,6 +1524,7 @@ static bool semantic_flow_context_valid(const ASTNode *node, const SemanticConte
 
 /**
  * @brief Analyzes an expression without storing its type.
+ * @return Result type and whether evaluation can complete normally.
  */
 static SemanticFlow semantic_expression_flow_impl(ASTNode *node, SemanticContext *context) {
     if (!semantic_flow_context_valid(node, context)) {
@@ -1535,6 +1611,7 @@ static SemanticFlow semantic_expression_flow_impl(ASTNode *node, SemanticContext
 
 /**
  * @brief Analyzes an expression and stores its resulting type into the node.
+ * @return Result type and whether evaluation can complete normally.
  */
 static SemanticFlow semantic_expression_flow(ASTNode *node, SemanticContext *context) {
     SemanticFlow flow = semantic_expression_flow_impl(node, context);
@@ -1544,6 +1621,8 @@ static SemanticFlow semantic_expression_flow(ASTNode *node, SemanticContext *con
 
 /**
  * @brief Checks an assignment and reports whether its value evaluation completes.
+ * @param[out] can_complete Whether the right-hand expression can complete normally.
+ * @return Assignment compatibility; a terminating value needs no conversion.
  */
 static TypeCompatibility semantic_assignment_flow(ASTNode *node, SemanticContext *context,
                                                   bool *can_complete) {
@@ -1567,6 +1646,8 @@ static TypeCompatibility semantic_assignment_flow(ASTNode *node, SemanticContext
 
 /**
  * @brief Registers a variable and tracks completion of its initializer.
+ * @param[out] can_complete Whether the right-hand expression can complete normally.
+ * @return Compatibility of the initializer with the registered variable type.
  */
 static TypeCompatibility semantic_definition_flow(ASTNode *node, SemanticContext *context,
                                                   bool *can_complete) {
@@ -1620,6 +1701,8 @@ static TypeCompatibility semantic_definition_flow(ASTNode *node, SemanticContext
 
 /**
  * @brief Checks every block statement and tracks its reachable normal result.
+ * @param value_required Whether the caller needs the result value.
+ * @return Result type and whether evaluation can complete normally.
  */
 static SemanticFlow semantic_current_body_flow(ASTNode *node, SemanticContext *context,
                                                bool value_required) {
@@ -1647,7 +1730,11 @@ static SemanticFlow semantic_current_body_flow(ASTNode *node, SemanticContext *c
     return result;
 }
 
-/** @brief Checks a block in a newly created local scope. */
+/**
+ * @brief Checks a block in a newly created local scope.
+ * @param value_required Whether the caller needs the result value.
+ * @return Result type and whether evaluation can complete normally.
+ */
 static SemanticFlow semantic_block_flow(ASTNode *node, SemanticContext *context,
                                         bool value_required) {
     if (!semantic_flow_context_valid(node, context) || node->type != AST_BLOCK) {
@@ -1668,6 +1755,8 @@ static SemanticFlow semantic_block_flow(ASTNode *node, SemanticContext *context,
 
 /**
  * @brief Checks a statement and whether execution can continue after it.
+ * @param value_required Whether the caller needs the result value.
+ * @return Result type and whether evaluation can complete normally.
  */
 static SemanticFlow semantic_statement_flow(ASTNode *node, SemanticContext *context,
                                             bool value_required) {
@@ -1723,6 +1812,8 @@ static SemanticFlow semantic_statement_flow(ASTNode *node, SemanticContext *cont
 
 /**
  * @brief Analyzes a body in its own scope while preserving completion information.
+ * @param value_required Whether the caller needs the result value.
+ * @return Result type and whether evaluation can complete normally.
  */
 static SemanticFlow semantic_body_flow(ASTNode *node, SemanticContext *context,
                                        bool value_required) {
@@ -1752,6 +1843,9 @@ static SemanticFlow semantic_body_flow(ASTNode *node, SemanticContext *context,
 
 /**
  * @brief Merges only branches that complete normally into the conditional value.
+ * @param value_required Whether the caller needs the result value.
+ * @param require_else Whether an else branch is mandatory for this use of if.
+ * @return Result type and whether evaluation can complete normally.
  */
 static SemanticFlow semantic_if_flow(ASTNode *node, SemanticContext *context, bool value_required,
                                      bool require_else) {
@@ -1799,6 +1893,7 @@ static SemanticFlow semantic_if_flow(ASTNode *node, SemanticContext *context, bo
 
 /**
  * @brief Checks a while body without assuming the loop executes.
+ * @return Result type and whether evaluation can complete normally.
  */
 static SemanticFlow semantic_while_flow(ASTNode *node, SemanticContext *context) {
     if (!semantic_flow_context_valid(node, context) || node->type != AST_WHILE_LOOP) {
@@ -1818,6 +1913,7 @@ static SemanticFlow semantic_while_flow(ASTNode *node, SemanticContext *context)
 
 /**
  * @brief Checks a for loop without treating a body return as guaranteed.
+ * @return Result type and whether evaluation can complete normally.
  */
 static SemanticFlow semantic_for_flow(ASTNode *node, SemanticContext *context) {
     if (!semantic_flow_context_valid(node, context) || node->type != AST_FOR_LOOP) {
@@ -1858,6 +1954,7 @@ static SemanticFlow semantic_for_flow(ASTNode *node, SemanticContext *context) {
 
 /**
  * @brief Checks a member receiver, arguments and resulting type.
+ * @return Result type and whether evaluation can complete normally.
  */
 static SemanticFlow semantic_member_flow(ASTNode *node, SemanticContext *context) {
     if (!semantic_flow_context_valid(node, context) || node->type != AST_MEMBER_ACCESS ||
@@ -1914,6 +2011,7 @@ static SemanticFlow semantic_member_flow(ASTNode *node, SemanticContext *context
 
 /**
  * @brief Finds the single entry function and rejects entry parameters.
+ * @return Borrowed pointer to the validated entry function in the AST.
  */
 static ASTNode *semantic_require_main(ASTNode *program, const ScopeStack *scopes) {
     ASTNode *entry = NULL;
@@ -1964,7 +2062,7 @@ static ASTNode *semantic_require_main(ASTNode *program, const ScopeStack *scopes
 /**
  * @brief Initializes symbols, checks the program and returns its entry function.
  * @param program Program AST.
- * @param scopes Empty, zero-initialized stack; the caller destroys it after use.
+ * @param scopes Empty, zero-initialized stack; caller destroys it after successful use.
  * @return Borrowed pointer to the entry function in the AST.
  */
 ASTNode *semantic_analyze_program(ASTNode *program, ScopeStack *scopes) {

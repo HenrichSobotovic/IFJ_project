@@ -44,23 +44,28 @@ typedef struct {
 
 /**
  * @brief Returns true for INT and DOUBLE.
+ * @return true for INT or DOUBLE, otherwise false.
  */
 bool semantic_is_numeric(DataType type);
 
 /**
  * @brief Checks compatibility of resolved concrete types.
+ * @param expected Required destination type.
+ * @param actual Type of the supplied value.
+ * @return Compatibility result, including any required INT-to-DOUBLE conversion.
  */
 TypeCompatibility semantic_compatibility(DataType expected, DataType actual);
 
 /**
  * @brief finds a common type for two resolved concrete types.
- * @return true on success and writes the type to *result.
+ * @param[out] result Common type or UNKNOWN if incompatible; NULL causes a false return.
+ * @return true if a common type exists, otherwise false.
  */
 bool semantic_common_type(DataType left, DataType right, DataType *result);
 
 /**
  * @brief finds a visible symbol, searching from the current scope outwards.
- * @return pointer is borrowed from the symbol table.
+ * @return Borrowed pointer to the visible symbol; reports an error if not found.
  */
 SymbolData *semantic_require_symbol(const ScopeStack *scopes, const char *name);
 
@@ -71,24 +76,27 @@ void semantic_check_new_local_name(const ScopeStack *scopes, const char *name);
 
 /**
  * @brief Checks that an assignment target is a mutable variable.
- * @return Borrowed pointer to the variable symbol.
+ * @return Borrowed pointer to the mutable variable symbol.
  */
 SymbolData *semantic_require_assignment_target(const ScopeStack *scopes, const char *name);
 
 /**
  * @brief Checks assignment type compatibility and reports a type error.
+ * @param expected Type of the assignment target.
+ * @param actual Type of the assigned value.
  * @return Compatibility result, including any required conversion.
  */
 TypeCompatibility semantic_check_assignment_type(DataType expected, DataType actual);
 
 /**
  * @brief Checks binary operand types and determines the result type.
- * @return Result type of the operation.
+ * @return Result type of the binary operation.
  */
 DataType semantic_binary_result_type(TokenType op, DataType left, DataType right);
 
 /**
  * @brief Checks a unary operand and determines the result type.
+ * @return Result type of the unary operation.
  */
 DataType semantic_unary_result_type(TokenType op, DataType operand);
 
@@ -139,18 +147,20 @@ void semantic_register_function(const ASTNode *node, ScopeStack *scopes);
 void semantic_register_functions(const ASTNode *node, ScopeStack *scopes);
 /**
  * @brief Analyzes all function bodies after signature registration.
+ * @param context Program and registered symbols; no function analysis may be active.
  */
 void semantic_analyze_functions(SemanticContext *context);
 
 /**
  * @brief Checks an explicit return against the enclosing function type.
+ * @param context Analysis state identifying the enclosing active function.
  */
 void semantic_analyze_return(ASTNode *node, SemanticContext *context);
 
 /**
  * @brief Initializes symbols, checks the program and returns its entry function.
  * @param program Program AST.
- * @param scopes Empty, zero-initialized stack; the caller destroys it after use.
+ * @param scopes Empty, zero-initialized stack; caller destroys it after successful use.
  * @return Borrowed pointer to the entry function in the AST.
  */
 ASTNode *semantic_analyze_program(ASTNode *program, ScopeStack *scopes);
