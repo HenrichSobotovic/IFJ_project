@@ -72,7 +72,6 @@ static size_t collect_builtin_args(ASTNode *call_node, ASTNode *args[]) {
  */
 static char *gen_read(CodeGenContext *context, const char *type, const char *fallback) {
     char *tmp = cg_new_temp(context);
-    not_null_check(tmp);
     cg_printf(context, "READ %s %s\n", tmp, type);
     if (fallback != NULL) {
         size_t id = cg_next_label(context);
@@ -91,10 +90,7 @@ static char *gen_read(CodeGenContext *context, const char *type, const char *fal
 static char *gen_single_instruction(CodeGenContext *context, const char *instruction,
                                     ASTNode *argument) {
     char *value = gen_expression(context, argument);
-    not_null_check(value);
-
     char *tmp = cg_new_temp(context);
-    not_null_check(tmp);
 
     cg_printf(context, "%s %s %s\n", instruction, tmp, value);
     free(value);
@@ -111,20 +107,15 @@ char *cg_gen_to_str(CodeGenContext *context, ASTNode *argument) {
             return (gen_single_instruction(context, "MOVE", argument));
         case UNIT: {
             char *value = gen_expression(context, argument);
-            not_null_check(value);
             free(value);
 
             char *tmp = cg_new_temp(context);
-            not_null_check(tmp);
             cg_printf(context, "MOVE %s string@()\n", tmp);
             return tmp;
         }
         case BOOLEAN: {
             char *value = gen_expression(context, argument);
-            not_null_check(value);
-
             char *tmp = cg_new_temp(context);
-            not_null_check(tmp);
 
             size_t id = cg_next_label(context);
             cg_printf(context, "MOVE %s string@true\n", tmp);
@@ -208,7 +199,6 @@ static char *gen_builtin_call(CodeGenContext *context, const char *label, ASTNod
 
     for (size_t idx = 0; idx < count; idx++) {
         values[idx] = gen_expression(context, args[idx]);
-        not_null_check(values[idx]);
         if (idx + 1 < count) {
             values[idx] = cg_snapshot_var(context, values[idx]);
         }
@@ -225,27 +215,27 @@ static char *gen_builtin_call(CodeGenContext *context, const char *label, ASTNod
     cg_printf(context, "CALL %s\n", label);
 
     char *tmp = cg_new_temp(context);
-    not_null_check(tmp);
     cg_printf(context, "MOVE %s TF@%%retval\n", tmp);
     return tmp;
 }
 
 /**
  * @brief rounds a Double value down to the nearest whole number.
+ * Whole values are returned unchanged, FLOAT2INT would overflow on big values.
  * FLOAT2INT rounds toward zero, so negative non-whole values are decreased by one.
  * @return allocated temporary with the Double result.
  */
 static char *gen_floor(CodeGenContext *context, ASTNode *argument) {
     char *value = gen_expression(context, argument);
-    not_null_check(value);
     char *int_tmp = cg_new_temp(context);
-    not_null_check(int_tmp);
     char *result_tmp = cg_new_temp(context);
-    not_null_check(result_tmp);
     char *cond_tmp = cg_new_temp(context);
-    not_null_check(cond_tmp);
 
     size_t id = cg_next_label(context);
+
+    cg_printf(context, "MOVE %s %s\n", result_tmp, value);
+    cg_printf(context, "ISINT %s %s\n", cond_tmp, value);
+    cg_printf(context, "JUMPIFEQ $floor_end_%zu %s bool@true\n", id, cond_tmp);
     cg_printf(context, "FLOAT2INT %s %s\n", int_tmp, value);
     cg_printf(context, "INT2FLOAT %s %s\n", result_tmp, int_tmp);
     cg_printf(context, "GT %s %s %s\n", cond_tmp, result_tmp, value);
@@ -264,7 +254,6 @@ static char *gen_floor(CodeGenContext *context, ASTNode *argument) {
  */
 static char *gen_print(CodeGenContext *context, ASTNode *argument) {
     char *value = gen_expression(context, argument);
-    not_null_check(value);
 
     if (argument->value_type == UNIT) {
         cg_printf(context, "WRITE string@()\n");
@@ -274,7 +263,6 @@ static char *gen_print(CodeGenContext *context, ASTNode *argument) {
     free(value);
 
     char *tmp = cg_new_temp(context);
-    not_null_check(tmp);
     cg_printf(context, "MOVE %s nil@nil\n", tmp);
     return tmp;
 }
@@ -299,7 +287,7 @@ char *cg_gen_builtin(CodeGenContext *context, ASTNode *call_node) {
     size_t count = collect_builtin_args(call_node, args);
 
     if (strcmp(name, "readLine") == 0) {
-        return (gen_read(context, "string", NULL));
+        return (gen_read(context, "string", "string@"));
     }
     if (strcmp(name, "readInt") == 0) {
         return (gen_read(context, "int", "int@0"));

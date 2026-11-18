@@ -28,8 +28,6 @@ static char *create_function_label(const ASTFunctionDef *function) {
         label =
             cg_format("$ext_%s$%s", datatype_name(receiver->data.parameter.type), function->name);
     }
-
-    not_null_check(label);
     return label;
 }
 
@@ -39,7 +37,6 @@ static char *create_function_label(const ASTFunctionDef *function) {
 static void bind_parameter(CodeGenContext *context, const ASTNode *parameter, const char *source) {
     const ASTParameter *param = &parameter->data.parameter;
     const char *target = cg_bind_var(context, param->name, param->type);
-    not_null_check(target);
     cg_printf(context, "MOVE %s %s\n", target, source);
 }
 
@@ -57,7 +54,6 @@ static void bind_parameters(CodeGenContext *context, const ASTFunctionDef *funct
         for (const ASTNode *parameter = list->data.param_list.parameters; parameter != NULL;
              parameter = parameter->next) {
             char *source = cg_format("LF@%%arg%zu", idx);
-            not_null_check(source);
             bind_parameter(context, parameter, source);
             free(source);
             idx++;
@@ -85,16 +81,6 @@ void not_null_check(const void *ptr) {
 }
 
 /**
- * @brief generates the expression and checks that the operand was created.
- * @return allocated operand with the result.
- */
-static char *checked_expression(CodeGenContext *context, ASTNode *expression_node) {
-    char *value = gen_expression(context, expression_node);
-    not_null_check(value);
-    return value;
-}
-
-/**
  * @brief generates a statement or block in its own scope.
  */
 static void scoped_statement(CodeGenContext *context, ASTNode *statement_node) {
@@ -109,7 +95,6 @@ static void scoped_statement(CodeGenContext *context, ASTNode *statement_node) {
  */
 static char *copy_to_temp(CodeGenContext *context, char *value) {
     char *tmp = cg_new_temp(context);
-    not_null_check(tmp);
     cg_printf(context, "MOVE %s %s\n", tmp, value);
     free(value);
     return tmp;
@@ -158,7 +143,7 @@ static DataType get_function_return_type(const ASTNode *function_node) {
  */
 static void store_return_value(CodeGenContext *context, ASTNode *expression_node) {
     DataType return_type = get_function_return_type(context->current_function);
-    char *value = checked_expression(context, expression_node);
+    char *value = gen_expression(context, expression_node);
 
     if (return_type != UNIT) {
         gen_move(context, "LF@%retval", return_type, value, expression_node->value_type);
@@ -314,7 +299,7 @@ char *cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
     char *receiver = NULL;
     size_t arg_count = count_arguments(arg_lists);
     if (object != NULL) {
-        receiver = checked_expression(context, object);
+        receiver = gen_expression(context, object);
         if (arg_count > 0) {
             receiver = cg_snapshot_var(context, receiver);
         }
@@ -331,7 +316,7 @@ char *cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
     for (ASTNode *list = arg_lists; list != NULL; list = list->next) {
         for (ASTNode *argument = list->data.arg_list.arguments; argument != NULL;
              argument = argument->next) {
-            operands[idx] = checked_expression(context, argument);
+            operands[idx] = gen_expression(context, argument);
             if (idx + 1 < arg_count) {
                 operands[idx] = cg_snapshot_var(context, operands[idx]);
             }
@@ -356,7 +341,6 @@ char *cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
             not_null_check(param);
 
             char *target = cg_format("TF@%%arg%zu", idx);
-            not_null_check(target);
 
             cg_printf(context, "DEFVAR %s\n", target);
             gen_move(context, target, param->type, operands[idx], argument->value_type);
@@ -373,7 +357,6 @@ char *cg_gen_call(CodeGenContext *context, ASTNode *call_node) {
     free(label);
 
     char *tmp = cg_new_temp(context);
-    not_null_check(tmp);
     cg_printf(context, "MOVE %s TF@%%retval\n", tmp);
     return tmp;
 }
@@ -405,7 +388,7 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
         }
         case AST_VAR_DEF: {
             const ASTVarDef *var_def = &statement_node->data.var_def;
-            char *value = checked_expression(context, var_def->expression);
+            char *value = gen_expression(context, var_def->expression);
 
             const char *target = cg_bind_var(context, var_def->name, statement_node->value_type);
             gen_move(context, target, statement_node->value_type, value,
@@ -415,7 +398,7 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
         }
         case AST_VAR_ASSIGN: {
             const ASTVarAssign *var_assign = &statement_node->data.var_assign;
-            char *value = checked_expression(context, var_assign->expression);
+            char *value = gen_expression(context, var_assign->expression);
 
             const CodeGenBinding *bind = cg_lookup_var(context, var_assign->name);
 
@@ -429,7 +412,7 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
         case AST_IF_STATEMENT: {
             const ASTIfStatement *if_statement = &statement_node->data.if_statement;
             size_t id = cg_next_label(context);
-            char *value = checked_expression(context, if_statement->condition);
+            char *value = gen_expression(context, if_statement->condition);
 
             cg_printf(context, "JUMPIFEQ $if_else_%zu %s bool@false\n", id, value);
             free(value);
@@ -452,7 +435,7 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
 
             cg_printf(context, "LABEL $while_cond_%zu\n", id);
 
-            char *value = checked_expression(context, while_loop->condition);
+            char *value = gen_expression(context, while_loop->condition);
 
             cg_printf(context, "JUMPIFEQ $while_end_%zu %s bool@false\n", id, value);
             free(value);
@@ -467,32 +450,28 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
             const ASTForLoop *for_loop = &statement_node->data.for_loop;
             size_t id = cg_next_label(context);
 
-            char *value_from =
-                cg_snapshot_var(context, checked_expression(context, for_loop->from));
+            char *value_from = cg_snapshot_var(context, gen_expression(context, for_loop->from));
             char *value_to_or_until =
-                copy_to_temp(context, checked_expression(context, for_loop->to_or_until));
+                copy_to_temp(context, gen_expression(context, for_loop->to_or_until));
             char *value_step = NULL;
             char *descending = NULL;
 
             if (for_loop->step != NULL) {
-                value_step = copy_to_temp(context, checked_expression(context, for_loop->step));
+                value_step = copy_to_temp(context, gen_expression(context, for_loop->step));
                 cg_printf(context, "JUMPIFNEQ $for_ok_%zu %s int@0\n", id, value_step);
                 cg_printf(context, "EXIT int@40\n");
                 cg_printf(context, "LABEL $for_ok_%zu\n", id);
 
                 descending = cg_new_temp(context);
-                not_null_check(descending);
                 cg_printf(context, "LT %s %s int@0\n", descending, value_step);
             }
 
             cg_scope_push(context);
             const char *iterator = cg_bind_var(context, for_loop->iterator_name, INT);
-            not_null_check(iterator);
             cg_printf(context, "MOVE %s %s\n", iterator, value_from);
             free(value_from);
 
             char *finished = cg_new_temp(context);
-            not_null_check(finished);
 
             cg_printf(context, "LABEL $for_cond_%zu\n", id);
 
@@ -513,7 +492,7 @@ void gen_statement(CodeGenContext *context, ASTNode *statement_node) {
             cg_printf(context, "LABEL $for_body_%zu\n", id);
 
             for (ASTNode *guard = for_loop->guards; guard != NULL; guard = guard->next) {
-                char *value = checked_expression(context, guard);
+                char *value = gen_expression(context, guard);
                 cg_printf(context, "JUMPIFEQ $for_step_%zu %s bool@false\n", id, value);
                 free(value);
             }

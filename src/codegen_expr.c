@@ -1,8 +1,8 @@
 /**
- * @author ondrej pomietlo xpomieo00
  * @file codegen_expr.c
  * @brief implementation of code generation for expressions.
- * @date 15-11-2026
+ * @author Ondrej Pomietlo (xpomieo00)
+ * @date 15.11.2026
  */
 
 #include <stdio.h>
@@ -12,6 +12,10 @@
 #include "codegen_internal.h"
 #include "error.h"
 
+/**
+ * @brief copies the string into newly allocated memory.
+ * @return allocated copy of the string.
+ */
 static char *alloc_string(const char *str) {
     if (str == NULL) {
         print_error(ERR_INTERNAL);
@@ -27,6 +31,11 @@ static char *alloc_string(const char *str) {
     return copy;
 }
 
+/**
+ * @brief converts the string value to an IFJcode26 constant string@.
+ * Characters with code 0-32, '#' and '\' are written as the escape sequence \xyz.
+ * @return allocated constant operand.
+ */
 static char *format_string_literal(const char *str) {
     if (str == NULL) {
         print_error(ERR_INTERNAL);
@@ -53,6 +62,10 @@ static char *format_string_literal(const char *str) {
     return formatted;
 }
 
+/**
+ * @brief generates && and || with short-circuit evaluation.
+ * @return allocated temporary with the boolean result.
+ */
 static char *gen_short_circuit(CodeGenContext *context, TokenType op, ASTNode *left_node,
                                ASTNode *right_node) {
     const char *skip_val =
@@ -74,6 +87,10 @@ static char *gen_short_circuit(CodeGenContext *context, TokenType op, ASTNode *l
     return dst;
 }
 
+/**
+ * @brief converts an Int operand to Double with INT2FLOAT if Double is expected.
+ * @return allocated operand, a new temporary or the original operand.
+ */
 static char *promote_if_needed(CodeGenContext *context, char *val, DataType actual,
                                DataType expected) {
     if (actual == INT && expected == DOUBLE) {
@@ -85,6 +102,10 @@ static char *promote_if_needed(CodeGenContext *context, char *val, DataType actu
     return val;
 }
 
+/**
+ * @brief generates one branch of an if used as a value and stores its result into dst.
+ * The branch has its own scope, all statements except the last one are generated normally.
+ */
 static void gen_branch_to_dst(CodeGenContext *context, ASTNode *branch, const char *dst,
                               DataType target_type) {
     cg_scope_push(context);
@@ -190,8 +211,9 @@ char *gen_expression(CodeGenContext *context, ASTNode *expression_node) {
                 if (type == INT) {
                     cg_printf(context, "SUB %s int@0 %s\n", dst, operand);
                 }
+                // MUL by -1.0 keeps the sign of zero
                 if (type == DOUBLE) {
-                    cg_printf(context, "SUB %s float@0x0p+0 %s\n", dst, operand);
+                    cg_printf(context, "MUL %s %s float@-0x1p+0\n", dst, operand);
                 }
                 free(operand);
                 return dst;
