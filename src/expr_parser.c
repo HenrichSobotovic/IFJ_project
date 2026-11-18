@@ -11,11 +11,11 @@
 #include <string.h>
 
 #include "ast.h"
+#include "error.h"
 #include "expr_stack.h"
 #include "expr_table.h"
 #include "lexer.h"
 #include "parser.h"
-#include "error.h"
 
 /**
  * @brief Frees the expression stack and terminates with ERR_INTERNAL (99).
@@ -582,7 +582,7 @@ static bool reduce_handle(ExprStack *stack) {
         if (handle[0].type == EXPR_STACK_TERM && handle[0].ast_node != NULL) {
             new_node = handle[0].ast_node;
         }
-    // 2. reduce -E -> E || ()
+        // 2. reduce -E -> E || ()
     } else if (handle_size == 2) {
         if (handle[1].type == EXPR_STACK_TERM && handle[0].type == EXPR_STACK_NONTERM &&
             is_unary_operator(handle[1].token.type) && handle[0].ast_node != NULL) {
