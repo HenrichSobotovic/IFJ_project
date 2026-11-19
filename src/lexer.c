@@ -205,10 +205,23 @@ static bool is_identificator_char(int c) {
 }
 
 /**
+ * @brief true when a dot after an integer literal belongs to member access and must be returned
+ * as TOKEN_DOT in the next get_token() call.
+ */
+static bool pending_dot = false;
+
+/**
+ * @brief first character of a member name read after '.' following an integer literal, or EOF.
+ */
+static int saved_char = EOF;
+
+/**
  * @brief frees the dynamic string and ends the program with a lexical error.
  * @param dstr pointer to the dynamic string structure to free.
  */
 static void lexical_error(DynamicString *dstr) {
+    pending_dot = false;
+    saved_char = EOF;
     free_string(dstr);
     indent_free();
     print_error(ERR_LEXICAL);
@@ -398,6 +411,7 @@ Token get_token(void) {
     int line_indent = 0;
     bool tab_in_indent = false;
     bool comment_on_blank_line = false;
+    bool comment_after_indent = false;
 
     // indentation of the first physical line of the current logical line
     static int logical_indent = 0;
@@ -419,6 +433,13 @@ Token get_token(void) {
     if (pending_dedents > 0) {
         pending_dedents--;
         token.type = TOKEN_DEDENT;
+        return token;
+    }
+
+    // dot token waiting after an integer literal followed by a member access
+    if (pending_dot) {
+        pending_dot = false;
+        token.type = TOKEN_DOT;
         return token;
     }
 
@@ -449,7 +470,13 @@ Token get_token(void) {
     }
 
     while (true) {
-        int c = fgetc(stdin);
+        int c;
+        if (saved_char != EOF) {
+            c = saved_char;
+            saved_char = EOF;
+        } else {
+            c = fgetc(stdin);
+        }
         token.line = line;
         switch (state) {
             // Initial state. Skips whitespace, handles new lines, EOF and indentation
@@ -473,6 +500,8 @@ Token get_token(void) {
                     token.line = line;
                     free_string(&dstr);
                     indent_free();
+                    pending_dot = false;
+                    saved_char = EOF;
                     paren_depth = 0;
                     paren_line_start = false;
                     line = 1;
@@ -485,6 +514,7 @@ Token get_token(void) {
                         paren_line_start = true;
                         paren_indent = 0;
                         paren_tab = false;
+                        comment_after_indent = false;
                         continue;
                     }
 
@@ -493,6 +523,7 @@ Token get_token(void) {
                         count_newline(c, &line);
                         line_indent = 0;
                         tab_in_indent = false;
+                        comment_after_indent = false;
                         continue;
                     }
 
@@ -504,27 +535,38 @@ Token get_token(void) {
                     return token;
                 }
 
-                else if (paren_line_start && c == ' ') {
+                else if (paren_line_start && !comment_after_indent && c == ' ') {
                     paren_indent++;
                 }
 
-                else if (paren_line_start && c == '\t') {
+                else if (paren_line_start && !comment_after_indent && c == '\t') {
                     paren_tab = true;
                 }
 
-                else if (paren_line_start && !(c == '/' && is_comment())) {
+                else if (paren_line_start && (c == ' ' || c == '\t')) {
+                    continue;
+                }
+
+                else if (paren_line_start && c == '/' && is_comment()) {
+                    comment_after_indent = true;
+                    append_char_check(&dstr, (char)c);
+                    state = STATE_COMMENT;
+                }
+
+                else if (paren_line_start) {
                     paren_line_start = false;
+                    comment_after_indent = false;
                     if (paren_tab || (paren_indent <= logical_indent)) {
                         lexical_error(&dstr);
                     }
                     ungetc(c, stdin);
                 }
 
-                else if (c == ' ' && is_start_of_line) {
+                else if (c == ' ' && is_start_of_line && !comment_after_indent) {
                     line_indent++;
                 }
 
-                else if (c == '\t' && is_start_of_line) {
+                else if (c == '\t' && is_start_of_line && !comment_after_indent) {
                     tab_in_indent = true;
                 }
 
@@ -533,6 +575,7 @@ Token get_token(void) {
                 }
 
                 else if (c == '/' && is_start_of_line && is_comment()) {
+                    comment_after_indent = true;
                     append_char_check(&dstr, (char)c);
                     state = STATE_COMMENT;
                 }
@@ -756,8 +799,32 @@ Token get_token(void) {
             // Any other letter, digit or '_' is a lexical error.
             case STATE_ZERO:
                 if (c == '.') {
-                    append_char_check(&dstr, (char)c);
-                    state = STATE_DOUBLE;
+                    int next_c = fgetc(stdin);
+                    if (is_digit(next_c)) {
+                        append_char_check(&dstr, '.');
+                        append_char_check(&dstr, (char)next_c);
+                        state = STATE_DOUBLE_FRACTION;
+                    } else if (is_letter(next_c)) {
+                        int after_c = fgetc(stdin);
+                        if (after_c != EOF) {
+                            ungetc(after_c, stdin);
+                        }
+                        bool bad_double_suffix =
+                            ((next_c == 'd' || next_c == 'D') && !is_identificator_char(after_c)) ||
+                            ((next_c == 'e' || next_c == 'E') &&
+                             (is_digit(after_c) || after_c == '+' || after_c == '-'));
+                        if (bad_double_suffix) {
+                            lexical_error(&dstr);
+                        }
+                        pending_dot = true;
+                        saved_char = next_c;
+                        token.type = TOKEN_INT_LITERAL;
+                        token.attribute.int_value = atoi(dstr.str);
+                        free_string(&dstr);
+                        return token;
+                    } else {
+                        lexical_error(&dstr);
+                    }
                 }
 
                 else if (c == 'e' || c == 'E') {
@@ -807,8 +874,32 @@ Token get_token(void) {
                 }
 
                 else if (c == '.') {
-                    append_char_check(&dstr, (char)c);
-                    state = STATE_DOUBLE;
+                    int next_c = fgetc(stdin);
+                    if (is_digit(next_c)) {
+                        append_char_check(&dstr, '.');
+                        append_char_check(&dstr, (char)next_c);
+                        state = STATE_DOUBLE_FRACTION;
+                    } else if (is_letter(next_c)) {
+                        int after_c = fgetc(stdin);
+                        if (after_c != EOF) {
+                            ungetc(after_c, stdin);
+                        }
+                        bool bad_double_suffix =
+                            ((next_c == 'd' || next_c == 'D') && !is_identificator_char(after_c)) ||
+                            ((next_c == 'e' || next_c == 'E') &&
+                             (is_digit(after_c) || after_c == '+' || after_c == '-'));
+                        if (bad_double_suffix) {
+                            lexical_error(&dstr);
+                        }
+                        pending_dot = true;
+                        saved_char = next_c;
+                        token.type = TOKEN_INT_LITERAL;
+                        token.attribute.int_value = atoi(dstr.str);
+                        free_string(&dstr);
+                        return token;
+                    } else {
+                        lexical_error(&dstr);
+                    }
                 }
 
                 else if (c == 'e' || c == 'E') {
@@ -970,7 +1061,7 @@ Token get_token(void) {
             // After '@'. Reads the letters and accepts only @main, anything else is a lexical
             // error.
             case STATE_ANNOTATION:
-                if (is_letter(c)) {
+                if (is_identificator_char(c)) {
                     append_char_check(&dstr, (char)c);
                 } else {
                     if (strcmp(dstr.str, "@main") == 0) {
@@ -1305,6 +1396,7 @@ Token get_token(void) {
                             if (comment_on_blank_line) {
                                 line_indent = 0;
                                 tab_in_indent = false;
+                                comment_after_indent = false;
                                 state = STATE_START;
                             } else {
                                 token.type = TOKEN_EOL;
@@ -1315,6 +1407,7 @@ Token get_token(void) {
                             paren_line_start = true;
                             paren_indent = 0;
                             paren_tab = false;
+                            comment_after_indent = false;
                             state = STATE_START;
                         } else {
                             state = STATE_START;

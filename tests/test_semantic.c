@@ -518,7 +518,7 @@ static void test_helper_symbols_and_operators(void) {
     run_child_error("helper_semantic_require_assignment_target_immutable",
                     child_require_assignment_target_immutable, ERR_IMMUTABLE);
     run_child_error("helper_semantic_require_assignment_target_function",
-                    child_require_assignment_target_function, ERR_SEMANTIC);
+                    child_require_assignment_target_function, ERR_IMMUTABLE);
     run_child_error("helper_semantic_require_assignment_target_undefined",
                     child_require_assignment_target_undefined, ERR_UNDEFINED);
 
@@ -798,7 +798,7 @@ static void test_program_entry_and_variables(void) {
                       "import ifj26.*\n@main def main(): Unit =\n  val x: Int = 2.0\n", ERR_TYPE);
     run_program_error("err_assign_to_function_name",
                       "import ifj26.*\ndef f(): Int = 1\n@main def main(): Unit =\n  f = 2\n",
-                      ERR_SEMANTIC);
+                      ERR_IMMUTABLE);
 }
 
 /* ========================================================================= */
