@@ -18,10 +18,91 @@
 #include "parser.h"
 
 /**
+ * @brief Linked list node for tracking resources that must be freed on exit().
+ */
+typedef struct ExprCleanup {
+    void *ptr;
+    void (*fn)(void *);
+    struct ExprCleanup *next;
+} ExprCleanup;
+
+static ExprCleanup *g_expr_cleanup = NULL;
+static bool g_expr_atexit_registered = false;
+
+/**
+ * @brief atexit handler that frees all active expression parser resources.
+ */
+static void expr_cleanup_all(void) {
+    while (g_expr_cleanup != NULL) {
+        ExprCleanup *entry = g_expr_cleanup;
+        g_expr_cleanup = entry->next;
+        entry->fn(entry->ptr);
+        free(entry);
+    }
+}
+
+/**
+ * @brief Registers a resource to be freed if exit() is called during expression parsing.
+ * @param ptr Pointer to the resource.
+ * @param fn Cleanup function to call with ptr.
+ */
+static void expr_track(void *ptr, void (*fn)(void *)) {
+    if (ptr == NULL) {
+        return;
+    }
+    if (!g_expr_atexit_registered) {
+        if (atexit(expr_cleanup_all) == 0) {
+            g_expr_atexit_registered = true;
+        }
+    }
+    ExprCleanup *entry = malloc(sizeof(ExprCleanup));
+    if (entry == NULL) {
+        fn(ptr);
+        print_error(ERR_INTERNAL);
+    }
+    entry->ptr = ptr;
+    entry->fn = fn;
+    entry->next = g_expr_cleanup;
+    g_expr_cleanup = entry;
+}
+
+/**
+ * @brief Unregisters a resource once ownership transfers or it is explicitly freed.
+ * @param ptr Pointer to the resource.
+ */
+static void expr_untrack(const void *ptr) {
+    ExprCleanup **curr = &g_expr_cleanup;
+    while (*curr != NULL) {
+        if ((*curr)->ptr == ptr) {
+            ExprCleanup *entry = *curr;
+            *curr = entry->next;
+            free(entry);
+            return;
+        }
+        curr = &(*curr)->next;
+    }
+}
+
+/**
+ * @brief Wrapper for free_ast with void* signature.
+ */
+static void expr_release_ast(void *ptr) {
+    free_ast((ASTNode *)ptr);
+}
+
+/**
+ * @brief Wrapper for expr_stack_free with void* signature.
+ */
+static void expr_release_stack(void *ptr) {
+    expr_stack_free((ExprStack *)ptr);
+}
+
+/**
  * @brief Frees the expression stack and terminates with ERR_INTERNAL (99).
  * @param stack Pointer to the expression stack to clean up.
  */
 static void expr_internal_error(ExprStack *stack) {
+    expr_untrack(stack);
     expr_stack_free(stack);
     print_error(ERR_INTERNAL);
 }
@@ -128,9 +209,11 @@ static ASTNode *parse_argument_lists(Token *current_token) {
                 ASTNode *arg = parse_expression_ast(current_token);
                 if (arg == NULL) {
                     if (first_arg != NULL) {
+                        expr_untrack(first_arg);
                         free_ast(first_arg);
                     }
                     if (first_list != NULL) {
+                        expr_untrack(first_list);
                         free_ast(first_list);
                     }
                     return NULL;
@@ -139,6 +222,7 @@ static ASTNode *parse_argument_lists(Token *current_token) {
                 if (first_arg == NULL) {
                     first_arg = arg;
                     last_arg = arg;
+                    expr_track(first_arg, expr_release_ast);
                 } else {
                     last_arg->next = arg;
                     last_arg = arg;
@@ -151,9 +235,11 @@ static ASTNode *parse_argument_lists(Token *current_token) {
                     if (current_token->type == TOKEN_RPAREN) {
                         if (current_token->line <= comma_line) {
                             if (first_arg != NULL) {
+                                expr_untrack(first_arg);
                                 free_ast(first_arg);
                             }
                             if (first_list != NULL) {
+                                expr_untrack(first_list);
                                 free_ast(first_list);
                             }
                             return NULL;
@@ -164,9 +250,11 @@ static ASTNode *parse_argument_lists(Token *current_token) {
                     break;
                 } else {
                     if (first_arg != NULL) {
+                        expr_untrack(first_arg);
                         free_ast(first_arg);
                     }
                     if (first_list != NULL) {
+                        expr_untrack(first_list);
                         free_ast(first_list);
                     }
                     return NULL;
@@ -176,9 +264,11 @@ static ASTNode *parse_argument_lists(Token *current_token) {
 
         if (current_token->type != TOKEN_RPAREN) {
             if (first_arg != NULL) {
+                expr_untrack(first_arg);
                 free_ast(first_arg);
             }
             if (first_list != NULL) {
+                expr_untrack(first_list);
                 free_ast(first_list);
             }
             return NULL;
@@ -186,12 +276,16 @@ static ASTNode *parse_argument_lists(Token *current_token) {
         free_token(current_token);
         *current_token = get_next_token();
 
+        if (first_arg != NULL) {
+            expr_untrack(first_arg);
+        }
         ASTNode *list_node = create_arg_list_node(first_arg);
         if (list_node == NULL) {
             if (first_arg != NULL) {
                 free_ast(first_arg);
             }
             if (first_list != NULL) {
+                expr_untrack(first_list);
                 free_ast(first_list);
             }
             return NULL;
@@ -201,10 +295,14 @@ static ASTNode *parse_argument_lists(Token *current_token) {
         if (first_list == NULL) {
             first_list = list_node;
             last_list = list_node;
+            expr_track(first_list, expr_release_ast);
         } else {
             last_list->next = list_node;
             last_list = list_node;
         }
+    }
+    if (first_list != NULL) {
+        expr_untrack(first_list);
     }
     return first_list;
 }
@@ -219,15 +317,18 @@ static ASTNode *parse_postfix_chain(ASTNode *base, Token *current_token) {
     if (base == NULL) {
         return NULL;
     }
+    expr_track(base, expr_release_ast);
     while (current_token->type == TOKEN_DOT || current_token->type == TOKEN_LPAREN) {
         if (current_token->type == TOKEN_DOT) {
             free_token(current_token);
             *current_token = get_next_token();
             if (current_token->type != TOKEN_IDENTIFIER) {
+                expr_untrack(base);
                 free_ast(base);
                 return NULL;
             }
             char *member_name = duplicate_string(current_token->attribute.string_value);
+            expr_track(member_name, free);
             free_token(current_token);
             *current_token = get_next_token();
 
@@ -235,19 +336,25 @@ static ASTNode *parse_postfix_chain(ASTNode *base, Token *current_token) {
             if (current_token->type == TOKEN_LPAREN) {
                 arg_lists = parse_argument_lists(current_token);
                 if (arg_lists == NULL) {
+                    expr_untrack(member_name);
                     free(member_name);
+                    expr_untrack(base);
                     free_ast(base);
                     return NULL;
                 }
             }
+            expr_untrack(base);
             base = create_member_access_node(base, member_name, arg_lists);
+            expr_untrack(member_name);
             free(member_name);
             if (base == NULL) {
                 return NULL;
             }
+            expr_track(base, expr_release_ast);
         } else if (current_token->type == TOKEN_LPAREN) {
             ASTNode *arg_lists = parse_argument_lists(current_token);
             if (arg_lists == NULL) {
+                expr_untrack(base);
                 free_ast(base);
                 return NULL;
             }
@@ -273,11 +380,13 @@ static ASTNode *parse_postfix_chain(ASTNode *base, Token *current_token) {
                 }
             } else {
                 free_ast(arg_lists);
+                expr_untrack(base);
                 free_ast(base);
                 return NULL;
             }
         }
     }
+    expr_untrack(base);
     return base;
 }
 
@@ -297,6 +406,7 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
         ASTNode *part = NULL;
         if (current_token->type == TOKEN_STRING_LITERAL) {
             part = create_string_literal_node(current_token->attribute.string_value);
+            expr_track(part, expr_release_ast);
             free_token(current_token);
             *current_token = get_next_token();
         } else if (current_token->type == TOKEN_STR_INTERP_VAR) {
@@ -304,11 +414,13 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
             *current_token = get_next_token();
             if (current_token->type != TOKEN_IDENTIFIER) {
                 if (first_part != NULL) {
+                    expr_untrack(first_part);
                     free_ast(first_part);
                 }
                 return NULL;
             }
             part = create_identifier_node(current_token->attribute.string_value);
+            expr_track(part, expr_release_ast);
             free_token(current_token);
             *current_token = get_next_token();
         } else if (current_token->type == TOKEN_STR_INTERP_EXPR_START) {
@@ -317,6 +429,7 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
             part = parse_expression_ast(current_token);
             if (part == NULL) {
                 if (first_part != NULL) {
+                    expr_untrack(first_part);
                     free_ast(first_part);
                 }
                 return NULL;
@@ -324,14 +437,17 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
             if (current_token->type != TOKEN_STR_INTERP_EXPR_END) {
                 free_ast(part);
                 if (first_part != NULL) {
+                    expr_untrack(first_part);
                     free_ast(first_part);
                 }
                 return NULL;
             }
+            expr_track(part, expr_release_ast);
             free_token(current_token);
             *current_token = get_next_token();
         } else {
             if (first_part != NULL) {
+                expr_untrack(first_part);
                 free_ast(first_part);
             }
             return NULL;
@@ -339,15 +455,18 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
 
         if (part == NULL) {
             if (first_part != NULL) {
+                expr_untrack(first_part);
                 free_ast(first_part);
             }
             return NULL;
         }
 
+        expr_untrack(part);
         part->next = NULL;
         if (first_part == NULL) {
             first_part = part;
             last_part = part;
+            expr_track(first_part, expr_release_ast);
         } else {
             last_part->next = part;
             last_part = part;
@@ -356,6 +475,7 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
 
     if (current_token->type != TOKEN_STR_INTERP_QUOTE) {
         if (first_part != NULL) {
+            expr_untrack(first_part);
             free_ast(first_part);
         }
         return NULL;
@@ -364,6 +484,9 @@ static ASTNode *parse_interpolated_string(Token *current_token) {
     free_token(current_token);
     *current_token = get_next_token();
 
+    if (first_part != NULL) {
+        expr_untrack(first_part);
+    }
     return create_interpolated_string_node(first_part);
 }
 
@@ -380,8 +503,10 @@ static ASTNode *parse_if_expression(Token *current_token) {
     if (cond == NULL) {
         return NULL;
     }
+    expr_track(cond, expr_release_ast);
 
     if (current_token->type != TOKEN_KW_THEN) {
+        expr_untrack(cond);
         free_ast(cond);
         return NULL;
     }
@@ -393,6 +518,7 @@ static ASTNode *parse_if_expression(Token *current_token) {
         free_token(current_token);
         *current_token = get_next_token();
         if (current_token->type != TOKEN_INDENT) {
+            expr_untrack(cond);
             free_ast(cond);
             return NULL;
         }
@@ -403,9 +529,11 @@ static ASTNode *parse_if_expression(Token *current_token) {
 
     ASTNode *then_branch = parse_expression_ast(current_token);
     if (then_branch == NULL) {
+        expr_untrack(cond);
         free_ast(cond);
         return NULL;
     }
+    expr_track(then_branch, expr_release_ast);
 
     if (indented_then) {
         while (current_token->type == TOKEN_EOL) {
@@ -413,7 +541,9 @@ static ASTNode *parse_if_expression(Token *current_token) {
             *current_token = get_next_token();
         }
         if (current_token->type != TOKEN_DEDENT) {
+            expr_untrack(cond);
             free_ast(cond);
+            expr_untrack(then_branch);
             free_ast(then_branch);
             return NULL;
         }
@@ -427,7 +557,9 @@ static ASTNode *parse_if_expression(Token *current_token) {
     }
 
     if (current_token->type != TOKEN_KW_ELSE) {
+        expr_untrack(cond);
         free_ast(cond);
+        expr_untrack(then_branch);
         free_ast(then_branch);
         return NULL;
     }
@@ -439,7 +571,9 @@ static ASTNode *parse_if_expression(Token *current_token) {
         free_token(current_token);
         *current_token = get_next_token();
         if (current_token->type != TOKEN_INDENT) {
+            expr_untrack(cond);
             free_ast(cond);
+            expr_untrack(then_branch);
             free_ast(then_branch);
             return NULL;
         }
@@ -450,10 +584,13 @@ static ASTNode *parse_if_expression(Token *current_token) {
 
     ASTNode *else_branch = parse_expression_ast(current_token);
     if (else_branch == NULL) {
+        expr_untrack(cond);
         free_ast(cond);
+        expr_untrack(then_branch);
         free_ast(then_branch);
         return NULL;
     }
+    expr_track(else_branch, expr_release_ast);
 
     if (indented_else) {
         while (current_token->type == TOKEN_EOL) {
@@ -461,8 +598,11 @@ static ASTNode *parse_if_expression(Token *current_token) {
             *current_token = get_next_token();
         }
         if (current_token->type != TOKEN_DEDENT) {
+            expr_untrack(cond);
             free_ast(cond);
+            expr_untrack(then_branch);
             free_ast(then_branch);
+            expr_untrack(else_branch);
             free_ast(else_branch);
             return NULL;
         }
@@ -470,6 +610,9 @@ static ASTNode *parse_if_expression(Token *current_token) {
         *current_token = get_next_token();
     }
 
+    expr_untrack(else_branch);
+    expr_untrack(then_branch);
+    expr_untrack(cond);
     return create_if_node(cond, then_branch, else_branch);
 }
 
@@ -484,31 +627,41 @@ static ASTNode *parse_primary_atom(Token *current_token) {
     switch (current_token->type) {
         case TOKEN_INT_LITERAL:
             atom = create_int_literal_node(current_token->attribute.int_value);
+            expr_track(atom, expr_release_ast);
             free_token(current_token);
             *current_token = get_next_token();
+            expr_untrack(atom);
             break;
         case TOKEN_DOUBLE_LITERAL:
             atom = create_double_literal_node(current_token->attribute.double_value);
+            expr_track(atom, expr_release_ast);
             free_token(current_token);
             *current_token = get_next_token();
+            expr_untrack(atom);
             break;
         case TOKEN_STRING_LITERAL:
             atom = create_string_literal_node(current_token->attribute.string_value);
+            expr_track(atom, expr_release_ast);
             free_token(current_token);
             *current_token = get_next_token();
+            expr_untrack(atom);
             break;
         case TOKEN_BOOL_LITERAL:
             atom = create_boolean_literal_node(current_token->attribute.bool_value);
+            expr_track(atom, expr_release_ast);
             free_token(current_token);
             *current_token = get_next_token();
+            expr_untrack(atom);
             break;
         case TOKEN_IDENTIFIER: {
             char *name = duplicate_string(current_token->attribute.string_value);
+            expr_track(name, free);
             free_token(current_token);
             *current_token = get_next_token();
             if (current_token->type == TOKEN_LPAREN) {
                 ASTNode *arg_lists = parse_argument_lists(current_token);
                 if (arg_lists == NULL) {
+                    expr_untrack(name);
                     free(name);
                     return NULL;
                 }
@@ -516,6 +669,7 @@ static ASTNode *parse_primary_atom(Token *current_token) {
             } else {
                 atom = create_identifier_node(name);
             }
+            expr_untrack(name);
             free(name);
             break;
         }
@@ -628,6 +782,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
     ExprStack stack;
     int paren_depth = 0;
     expr_stack_init(&stack);
+    expr_track(&stack, expr_release_stack);
 
     ExprStackItem dollar_item = {
         .type = EXPR_STACK_TERM, .token = {0}, .ast_node = NULL, .prec_symbol_group = PREC_DOLLAR};
@@ -641,6 +796,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
     while (!expr_done) {
         ExprStackItem *top_term_item = expr_stack_find_top_term(&stack);
         if (!top_term_item) {
+            expr_untrack(&stack);
             expr_stack_free(&stack);
             return NULL;
         }
@@ -661,7 +817,8 @@ ASTNode *parse_expression_ast(Token *current_token) {
                                !strcmp(current_token->attribute.string_value, "by"));
 
         PrecSymbolGroup input_prec;
-        if (paren_depth == 0 && !is_unary && is_for_keyword) {
+        if (paren_depth == 0 && !is_unary &&
+            (is_for_keyword || current_token->type == TOKEN_KW_IF)) {
             input_prec = PREC_DOLLAR;
         } else if (current_token->type == TOKEN_RPAREN && paren_depth == 0) {
             input_prec = PREC_DOLLAR;
@@ -681,6 +838,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
                 if (is_atom_start(current_token->type) && is_unary) {
                     ASTNode *atom = parse_primary_atom(current_token);
                     if (atom == NULL) {
+                        expr_untrack(&stack);
                         expr_stack_free(&stack);
                         return NULL;
                     }
@@ -730,6 +888,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
             }
             case '>': {
                 if (!reduce_handle(&stack)) {
+                    expr_untrack(&stack);
                     expr_stack_free(&stack);
                     return NULL;
                 }
@@ -737,8 +896,11 @@ ASTNode *parse_expression_ast(Token *current_token) {
                 if (top_item != NULL && top_item->type == EXPR_STACK_NONTERM &&
                     top_item->ast_node != NULL) {
                     if (current_token->type == TOKEN_DOT) {
-                        top_item->ast_node = parse_postfix_chain(top_item->ast_node, current_token);
+                        ASTNode *base = top_item->ast_node;
+                        top_item->ast_node = NULL;
+                        top_item->ast_node = parse_postfix_chain(base, current_token);
                         if (top_item->ast_node == NULL) {
+                            expr_untrack(&stack);
                             expr_stack_free(&stack);
                             return NULL;
                         }
@@ -752,6 +914,7 @@ ASTNode *parse_expression_ast(Token *current_token) {
             }
             case 'E':
             default:
+                expr_untrack(&stack);
                 expr_stack_free(&stack);
                 return NULL;
         }
@@ -761,11 +924,13 @@ ASTNode *parse_expression_ast(Token *current_token) {
 
     if (root_item == NULL || root_item->type != EXPR_STACK_NONTERM || stack.top->next == NULL ||
         stack.top->next->item.prec_symbol_group != PREC_DOLLAR || stack.top->next->next != NULL) {
+        expr_untrack(&stack);
         expr_stack_free(&stack);
         return NULL;
     }
     ASTNode *root_ast = root_item->ast_node;
     root_item->ast_node = NULL;  // prevent double free
+    expr_untrack(&stack);
     expr_stack_free(&stack);
     return root_ast;
 }

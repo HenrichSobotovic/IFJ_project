@@ -348,7 +348,7 @@ SymbolData *semantic_require_assignment_target(const ScopeStack *scopes, const c
     SymbolData *symbol = semantic_require_symbol(scopes, name);
 
     if (symbol->symbol_type != VARIABLE) {
-        print_error(ERR_SEMANTIC);
+        print_error(ERR_IMMUTABLE);
         return NULL;
     }
 
