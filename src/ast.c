@@ -378,7 +378,7 @@ ASTNode *create_parameter_node(char *name, DataType type) {
  * Implement function free_ast in ast.c to recursively free all child AST subtrees and owned
  * heap strings. Use combination of switch statement and recursion to free all child nodes.
  * The function should handle all AST node types defined in ast.h
-*/
+ */
 void free_ast(ASTNode *node) {
     while (node != NULL) {
         // Store the next pointer before freeing the current node
