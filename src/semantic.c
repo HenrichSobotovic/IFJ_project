@@ -141,7 +141,7 @@ static bool semantic_scope_pop(ScopeStack *scopes) {
 }
 
 /*
- * AI assistance: ChatGPT (Astra 6.2) 
+ * AI assistance: ChatGPT (Astra 6.2)
  * Prompt:
  * "Help me extend the existing semantic analysis to track both the
  *  result type and whether evaluation can continue normally.
