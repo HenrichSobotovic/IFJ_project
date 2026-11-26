@@ -1,3 +1,8 @@
+/**file was ai generated with everything in the folder e2e by claude code opus 5.5 prompt: create
+ * blackbox end to end tests follow the spec make sure to check for edgecases check error codes and
+ * output and use included interpreter as source of truth and look out for memory safety at first it
+ * was in python later asked to refactor the code to c
+ */
 /**
  * Project: Implementation of IFJ26 imperative language compiler
  *
@@ -656,8 +661,7 @@ static Entry *select_tests(const char *filter, size_t *count) {
     }
     size_t kept = 0;
     for (size_t i = 0; i < n; i++) {
-        if (strstr(all[i].test->name, filter) != NULL ||
-            strstr(all[i].category, filter) != NULL) {
+        if (strstr(all[i].test->name, filter) != NULL || strstr(all[i].category, filter) != NULL) {
             all[kept++] = all[i];
         }
     }
@@ -721,8 +725,8 @@ static Result *run_all(Entry *entries, size_t count, const Options *opt) {
 /**
  * @brief prints failures and the per-category summary to stdout.
  */
-static void print_summary(const Entry *entries, const Result *results, size_t count,
-                          size_t passed, bool verbose) {
+static void print_summary(const Entry *entries, const Result *results, size_t count, size_t passed,
+                          bool verbose) {
     for (size_t i = 0; i < count; i++) {
         if (results[i].ok) {
             continue;
