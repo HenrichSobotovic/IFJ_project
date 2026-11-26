@@ -141,15 +141,12 @@ static bool semantic_scope_pop(ScopeStack *scopes) {
 }
 
 /*
- * AI assistance: ChatGPT.
- * Prompt summary:
+ * AI assistance: ChatGPT (Astra 6.2) 
+ * Prompt:
  * "Help me extend the existing semantic analysis to track both the
  *  result type and whether evaluation can continue normally.
  *  Explain how return statements affect expressions, blocks,
- *  branches and loops, and help adapt the existing implementation."
- *
- * Scope: SemanticFlow and the related control-flow changes
- * in the semantic_*_flow functions.
+ *  branches and loops, and help adapt the existing implementation"
  */
 
 /**
@@ -181,14 +178,11 @@ static TypeCompatibility semantic_definition_flow(ASTNode *node, SemanticContext
                                                   bool *can_complete);
 
 /*
- * AI assistance: ChatGPT.
- * Prompt summary:
- * "Help me understand how to represent calls between user-defined
+ * AI assistance: ChatGPT (Astra 6.2)
+ * Prompt:
+ * "Help me understand how to represent calls between user defined
  *  functions as a graph. Help add the structures and functions
- *  needed to record these calls and release the graph afterwards."
- *
- * Scope: SemanticCallEdge, SemanticCallNode, SemanticCallGraph,
- * semantic_record_call and semantic_free_call_graph.
+ *  needed to record these calls and release the graph afterwards"
  */
 
 /**
@@ -822,14 +816,12 @@ void semantic_register_functions(const ASTNode *node, ScopeStack *scopes) {
     }
 }
 /*
- * AI assistance: ChatGPT/Codex.
- * Prompt summary:
+ * AI assistance: ChatGPT/Codex (Astra 6.2)
+ * Prompt:
  * "Help me extend function call analysis to check arguments against
  *  the registered function signature. Explain how to validate parameter
  *  list grouping, argument counts and type compatibility, and help
- *  implement the missing checks."
- *
- * Scope: semantic_check_arguments.
+ *  implement the missing checks"
  */
 
 /**
@@ -1030,15 +1022,12 @@ static void semantic_bind_parameter(const ASTNode *parameter, ScopeStack *scopes
     }
 }
 /*
- * AI assistance: ChatGPT.
- * Prompt summary:
+ * AI assistance: ChatGPT (Astra 6.2)
+ * Prompt:
  * "Help me complete function body analysis. Explain how parameters
  *  should be made visible in the function body and how the body's
  *  result determines the return type. Help implement the missing
- *  analysis and return type validation."
- *
- * Scope: semantic_analyze_function_body,
- * semantic_finish_function_type and semantic_resolve_function.
+ *  analysis and return type validation"
  */
 
 /**
@@ -1111,14 +1100,11 @@ static SemanticFlow semantic_analyze_function_body(ASTNode *node, SemanticContex
     return result;
 }
 /*
- * AI assistance: ChatGPT.
- * Prompt summary:
+ * AI assistance: ChatGPT (Astra 6.2)
+ * Prompt:
  * "Help me understand how recursive calls affect return type inference.
  *  Help complete the checks for direct and indirect recursion so that
- *  functions in recursive cycles must have declared return types."
- *
- * Scope: semantic_check_recursion_cycle and
- * semantic_call_graph_is_valid.
+ *  functions in recursive cycles must have declared return types"
  */
 
 /**
@@ -1156,9 +1142,6 @@ static void semantic_check_recursion_cycle(const SemanticContext *context,
 
     print_error(ERR_INTERNAL);
 }
-
-/* AI-assisted implementation; see the prompt summary above
- * semantic_analyze_function_body. */
 
 /**
  * @brief Checks the body result and stores the function return type.
@@ -1204,9 +1187,6 @@ static DataType semantic_finish_function_type(SymbolData *symbol, SemanticFlow b
 
     return result;
 }
-
-/* AI-assisted implementation; see the prompt summary above
- * SemanticCallEdge. */
 
 /**
  * @brief Records a call from the current function, including resolved targets.
@@ -1257,9 +1237,6 @@ static void semantic_record_call(SemanticContext *context, SymbolData *target) {
     edge->next = source->calls;
     source->calls = edge;
 }
-
-/* AI-assisted implementation; see the prompt summary above
- * semantic_check_recursion_cycle. */
 
 /**
  * @brief Checks that functions without declared types cannot reach themselves.
@@ -1315,9 +1292,6 @@ static bool semantic_call_graph_is_valid(const SemanticCallGraph *graph) {
     return true;
 }
 
-/* AI-assisted implementation; see the prompt summary above
- * SemanticCallEdge. */
-
 /**
  * @brief Releases graph storage while preserving symbols and AST nodes.
  */
@@ -1335,9 +1309,6 @@ static void semantic_free_call_graph(SemanticCallGraph *graph) {
     graph->nodes = NULL;
     graph->count = 0;
 }
-
-/* AI-assisted implementation; see the prompt summary above
- * semantic_analyze_function_body. */
 
 /**
  * @brief Analyzes a function when needed and returns its resolved type.
@@ -1513,9 +1484,6 @@ void semantic_analyze_functions(SemanticContext *context) {
     }
 }
 
-/* AI-assisted control-flow changes; see the prompt summary
- * above SemanticFlow. */
-
 /**
  * @brief Checks interpolation parts and returns the resulting string type.
  * @return Result type and whether evaluation can complete normally.
@@ -1596,9 +1564,6 @@ static bool semantic_flow_context_valid(const ASTNode *node, const SemanticConte
     return node != NULL && context != NULL && context->scopes != NULL &&
            context->scopes->top != NULL;
 }
-
-/* AI-assisted control-flow changes; see the prompt summary
- * above SemanticFlow. */
 
 /**
  * @brief Analyzes an expression without storing its type.
@@ -1697,9 +1662,6 @@ static SemanticFlow semantic_expression_flow(ASTNode *node, SemanticContext *con
     return flow;
 }
 
-/* AI-assisted control-flow changes; see the prompt summary
- * above SemanticFlow. */
-
 /**
  * @brief Checks an assignment and reports whether its value evaluation completes.
  * @param[out] can_complete Whether the right-hand expression can complete normally.
@@ -1724,9 +1686,6 @@ static TypeCompatibility semantic_assignment_flow(ASTNode *node, SemanticContext
 
     return semantic_check_assignment_type(target->data_type, actual.type);
 }
-
-/* AI-assisted control-flow changes; see the prompt summary
- * above SemanticFlow. */
 
 /**
  * @brief Registers a variable and tracks completion of its initializer.
@@ -1783,9 +1742,6 @@ static TypeCompatibility semantic_definition_flow(ASTNode *node, SemanticContext
     return compatibility;
 }
 
-/* AI-assisted control-flow changes; see the prompt summary
- * above SemanticFlow. */
-
 /**
  * @brief Checks every block statement and tracks its reachable normal result.
  * @param value_required Whether the caller needs the result value.
@@ -1817,9 +1773,6 @@ static SemanticFlow semantic_current_body_flow(ASTNode *node, SemanticContext *c
     return result;
 }
 
-/* AI-assisted control-flow changes; see the prompt summary
- * above SemanticFlow. */
-
 /**
  * @brief Checks a block in a newly created local scope.
  * @param value_required Whether the caller needs the result value.
@@ -1842,9 +1795,6 @@ static SemanticFlow semantic_block_flow(ASTNode *node, SemanticContext *context,
     }
     return result;
 }
-
-/* AI-assisted control-flow changes; see the prompt summary
- * above SemanticFlow. */
 
 /**
  * @brief Checks a statement and whether execution can continue after it.
@@ -2044,9 +1994,6 @@ static SemanticFlow semantic_for_flow(ASTNode *node, SemanticContext *context) {
 
     return (SemanticFlow){UNIT, can_complete};
 }
-
-/* AI-assisted control-flow changes; see the prompt summary
- * above SemanticFlow. */
 
 /**
  * @brief Checks a member receiver, arguments and resulting type.
