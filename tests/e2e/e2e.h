@@ -1,4 +1,7 @@
 /**
+ * check run_tests.c for info about ai usage
+ */
+/**
  * Project: Implementation of IFJ26 imperative language compiler
  *
  * @file e2e.h
@@ -53,30 +56,30 @@ typedef struct {
 /**
  * @brief list of all test categories (X-macro), in the order they are run.
  */
-#define E2E_CATEGORIES(X)    \
-    X(01_basics)             \
-    X(02_literals)           \
-    X(03_expressions)        \
-    X(04_variables_scopes)   \
-    X(05_control_flow)       \
-    X(06_functions)          \
-    X(07_builtins)           \
-    X(08_ext_funexp)         \
-    X(09_ext_boolthen)       \
-    X(10_ext_control)        \
-    X(11_ext_valmem)         \
-    X(12_ext_interpolateds)  \
-    X(13_ext_extkw)          \
-    X(14_ext_paramlists)     \
-    X(20_err_lexical)        \
-    X(21_err_syntax)         \
-    X(22_err_semantic)       \
-    X(23_err_types)          \
-    X(30_runtime_errors)     \
-    X(40_programs)           \
+#define E2E_CATEGORIES(X)   \
+    X(01_basics)            \
+    X(02_literals)          \
+    X(03_expressions)       \
+    X(04_variables_scopes)  \
+    X(05_control_flow)      \
+    X(06_functions)         \
+    X(07_builtins)          \
+    X(08_ext_funexp)        \
+    X(09_ext_boolthen)      \
+    X(10_ext_control)       \
+    X(11_ext_valmem)        \
+    X(12_ext_interpolateds) \
+    X(13_ext_extkw)         \
+    X(14_ext_paramlists)    \
+    X(20_err_lexical)       \
+    X(21_err_syntax)        \
+    X(22_err_semantic)      \
+    X(23_err_types)         \
+    X(30_runtime_errors)    \
+    X(40_programs)          \
     X(41_codegen_names)
 
-#define E2E_DECLARE_CATEGORY(id)   \
+#define E2E_DECLARE_CATEGORY(id)     \
     extern const E2ETest e2e_##id[]; \
     extern const size_t e2e_##id##_count;
 
